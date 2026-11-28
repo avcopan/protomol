@@ -23,15 +23,26 @@ The charge, the spin and the neighbours are fields and functions today:
 
 ## Conformer sampling
 
+At a TS, CREST holds the reacting core: the atoms of the breaking and forming bonds. The
+rings are sampled by CREST too: they are fluxional in v1, with no LS on a ring's
+conformer, so each ring conformer is a CREST minimum of the same graph.
+
+```python
+>>> ts = pm.examples.abstraction_ts()
+>>> sorted(pm.reacting_core(ts))          # TS only: the atoms CREST holds
+[0, 2, 3]
+>>> pm.rings(pm.from_smiles("C1CCCCC1"))  # each ring in cycle order
+[(0, 1, 2, 3, 4, 5)]
+>>> # conformers = run_crest(pm.embed(ts), constrain=pm.reacting_core(ts))  # ae, illustrative
+
+```
+
 ::: {.callout-note}
-Planned: Phase 4 (`rotatable_bonds`, `rings`, `reacting_core`). Ring puckering and which
-torsions in a TS core are rotors are pm open question 4.
+Planned: Phase 4, Step 4 (`rotors`).
 :::
 
 ```python
-torsions = pm.rotatable_bonds(smg)       # bonds to sample; never one with a bond LS
-frozen = pm.reacting_core(ts)            # TS only: atoms CREST constrains
-conformers = run_crest(pm.embed(smg), constrain=frozen)        # ae, illustrative
+torsions = [rotor.axis for rotor in pm.rotors(smg)]   # never a bond with a bond LS
 ```
 
 A conformer search can invert a centre or flip a bond, so each conformer is checked
@@ -50,15 +61,14 @@ of its mirror image stand in for CREST's conformers:
 ## Scans for the partition function
 
 ::: {.callout-note}
-Planned: Phase 4 (`rotors`, `umbrellas`, `rings`, `rigid_groups`, `symmetry_number`).
+Planned: Phase 4, Steps 4-6 (`rotors`, `umbrellas`, `symmetry_number`).
 :::
 
 ```python
-for rotor in pm.rotors(smg):             # Rotor(axis, top, symmetry)
-    scan_torsion(geo, axis=rotor.axis, moving=rotor.top, period=rotor.symmetry)  # illustrative
+for rotor in pm.rotors(smg):             # Rotor(axis, top)
+    scan_torsion(geo, axis=rotor.axis, moving=rotor.top)        # 360°, illustrative
 for umb in pm.umbrellas(smg):            # Umbrella(center, neighbors): pyramidal N, CH3
     scan_umbrella(geo, umb.center, umb.neighbors)                # illustrative
-pm.rings(smg)                            # rigid in v1; ring conformers are CREST minima
 pm.symmetry_number(smg)                  # total |Aut|: 12 for CH4, 18 for ethane
 ```
 

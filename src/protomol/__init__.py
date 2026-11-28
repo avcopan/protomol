@@ -14,6 +14,7 @@ from ._canon import (
 from ._ccv import ts_graphs
 from ._compare import deduplicate, isomorphism
 from ._display import display
+from ._flex import reacting_core, rings
 from ._geometry import (
     GeometryMismatches,
     embed,
@@ -102,10 +103,12 @@ __all__ = [
     "neighbors",
     "products",
     "reactants",
+    "reacting_core",
     "reaction_graph",
     "relabel",
     "remove_stereo",
     "reverse",
+    "rings",
     "site",
     "stereo_at",
     "stereoisomers",

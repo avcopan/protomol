@@ -81,7 +81,7 @@ name = "Module Layering"
 type = "layers"
 layers = [
     "protomol._display",
-    "protomol._isomers",
+    "protomol._isomers | protomol._flex",
     "protomol._geometry | protomol._low_t",
     "protomol._smiles | protomol._canon | protomol._compare",
     "protomol._ts",

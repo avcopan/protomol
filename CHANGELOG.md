@@ -42,6 +42,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   undetermined too, so a bifurcation's channels give one TS graph; any other graph is
   returned as it is.
 
+- `rings(g)` and `reacting_core(g)` (P85, P67), for any graph: `rings` is a minimum
+  cycle basis (SSSR) of the condensed graph, each ring in cycle order from its lowest
+  atom toward the lower of its ring neighbours, the list sorted (rings are fluxional
+  in v1, P88); `reacting_core` is the atoms CREST holds at a TS, those of the
+  breaking and forming bonds, or of the changing sites when no bond changes.
+
 ### Changed
 
 - TS sites (P67-P74, P80, P81): the `ts` slot of each change at a TS site (an LS with
