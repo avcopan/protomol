@@ -76,13 +76,25 @@ transferred H counts as linear, so the abstraction TS has one torsion about C0·
 
 ```
 
+An umbrella is a pyramidal centre the LS leave flexible, whose inversion is a double
+well: a radical C such as CH3's, or an amine N that a scheme left without its
+`Tetrahedral`. At low T, NH3's `Tetrahedral` holds it:
+
+```python
+>>> pm.umbrellas(pm.from_smiles("[CH3]"))
+[Umbrella(center=0, neighbors=(1, 2, 3))]
+>>> pm.umbrellas(pm.from_smiles("N")), pm.umbrellas(pm.remove_stereo(pm.from_smiles("N"), 0))
+([], [Umbrella(center=0, neighbors=(1, 2, 3))])
+>>> # for umb in pm.umbrellas(smg):
+>>> #     scan_umbrella(geo, umb.center, umb.neighbors)  # illustrative
+
+```
+
 ::: {.callout-note}
-Planned: Phase 4, Steps 5-6 (`umbrellas`, `symmetry_number`).
+Planned: Phase 4, Step 6 (`symmetry_number`).
 :::
 
 ```python
-for umb in pm.umbrellas(smg):            # Umbrella(center, neighbors): pyramidal N, CH3
-    scan_umbrella(geo, umb.center, umb.neighbors)                # illustrative
 pm.symmetry_number(smg)                  # total |Aut|: 12 for CH4, 18 for ethane
 ```
 

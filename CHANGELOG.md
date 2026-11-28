@@ -56,6 +56,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   transferred atom counts as linear, and a bond LS in any slot of a change holds its
   bond.
 
+- `umbrellas(g) -> list[Umbrella]` and `Umbrella(center, neighbors)`, a frozen model
+  (P63, P87), for stereo graphs only: an atom with three neighbours, at no atom LS's
+  centre or bond LS's end, that is an N, P or As with a lone pair or a radical C
+  (`[CH3]`; a high-T NH3). At a TS the condensed graph's neighbours and every change
+  slot count.
+
 ### Changed
 
 - TS sites (P67-P74, P80, P81): the `ts` slot of each change at a TS site (an LS with

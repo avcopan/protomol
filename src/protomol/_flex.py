@@ -1,8 +1,9 @@
 """Flexibility and the symmetry number (Phase 4, P83-P90).
 
 `rings` and `reacting_core` read only the topology, so they take any graph. `rotors`
-reads the dynamical model, the graph's LS set (P9), so it takes a stereo graph only
-(P83): a plain one gets its sites from a scheme first, `rotors(low_t(g))`. A reaction
+and `umbrellas` read the dynamical model, the graph's LS set (P9), so they take a
+stereo graph only (P83): a plain one gets its sites from a scheme first,
+`rotors(low_t(g))`. A reaction
 graph is read on its condensed graph (every bond, breaking and forming too).
 """
 
@@ -11,12 +12,14 @@ from typing import Annotated
 
 import networkx as nx
 from pydantic import AfterValidator, BaseModel, ConfigDict
+from rdkit import Chem
 
 from ._lewis import _lewis
 from ._reaction import products, reactants
 from ._stereo import AtropBond, PlanarBond
 from ._ts import _reacting_core
 from ._types import (
+    _LS,
     AnyGraph,
     MolGraph,
     ReactionGraph,
@@ -28,6 +31,9 @@ from ._types import (
 )
 
 type _StereoGraph = StereoMolGraph | StereoReactionGraph
+
+_PERIODIC_TABLE = Chem.GetPeriodicTable()
+_GROUP_15 = frozenset({"N", "P", "As"})
 
 
 def _sorted_atoms(atoms: tuple[int, ...]) -> tuple[int, ...]:
@@ -50,6 +56,22 @@ class Rotor(BaseModel):
 
     axis: tuple[int, int]
     top: Annotated[tuple[int, ...], AfterValidator(_sorted_atoms)]
+
+
+class Umbrella(BaseModel):
+    """A pyramidal centre left flexible: its inversion is a double well (P87).
+
+    `neighbors` are the centre's three neighbours, sorted (MESS's `Plane` and `Group`
+    come from them).
+
+    >>> Umbrella(center=0, neighbors=(3, 1, 2))
+    Umbrella(center=0, neighbors=(1, 2, 3))
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    center: int
+    neighbors: Annotated[tuple[int, int, int], AfterValidator(_sorted_atoms)]
 
 
 def rings(g: AnyGraph) -> list[tuple[int, ...]]:
@@ -218,6 +240,69 @@ def _bond_site(ls: PlanarBond | AtropBond) -> _Pair:
     site = _site(ls)
     assert isinstance(site, tuple)  # noqa: S101 (a bond LS's site is its ends)
     return site
+
+
+def umbrellas(g: StereoMolGraph | StereoReactionGraph) -> list[Umbrella]:
+    """The pyramidal centres the LS leave flexible, sorted by centre (P87).
+
+    An umbrella is an atom with exactly three neighbours that is no atom LS's centre
+    and no bond LS's end, and is either a group-15 atom with a lone pair (N, P, As:
+    pyramidal, but left flexible by the scheme) or a radical carbon (`[CH3]`). A low-T
+    NH3 has none, since its `Tetrahedral` holds it (P9). At a TS the condensed graph's
+    neighbours and every slot of a change count, and the lone pair or radical may be
+    on either side.
+
+    >>> from protomol import from_smiles, remove_stereo
+    >>> umbrellas(from_smiles("N")), umbrellas(from_smiles("[CH3]"))
+    ([], [Umbrella(center=0, neighbors=(1, 2, 3))])
+    >>> umbrellas(remove_stereo(from_smiles("N"), 0))  # high-T NH3: flexible
+    [Umbrella(center=0, neighbors=(1, 2, 3))]
+
+    Raises:
+        TypeError: If `g` is not a stereo graph (P83).
+        GraphError: If no Lewis structure fits a side.
+    """
+    _check_stereo_graph(g, "umbrellas")
+    nxg = _nx(g)
+    three = {i for i in nxg if nxg.degree(i) == 3}  # noqa: PLR2004
+    centers = (three & _pyramidal_atoms(g)) - _held_atoms(g)
+    return [Umbrella(center=i, neighbors=tuple(nxg[i])) for i in sorted(centers)]
+
+
+def _pyramidal_atoms(g: _StereoGraph) -> set[int]:
+    """Group-15 atoms with a lone pair and radical carbons, on either side."""
+    sides = [g] if isinstance(g, StereoMolGraph) else [reactants(g), products(g)]
+    found: set[int] = set()
+    for side in sides:
+        for atom in _lewis(side).GetAtoms():
+            symbol = atom.GetSymbol()
+            radical = atom.GetNumRadicalElectrons()
+            lone = (
+                _PERIODIC_TABLE.GetNOuterElecs(atom.GetAtomicNum())
+                - atom.GetFormalCharge()
+                - atom.GetTotalValence()
+                - radical
+            )
+            if (symbol in _GROUP_15 and lone >= 2) or (symbol == "C" and radical):  # noqa: PLR2004
+                found.add(atom.GetIdx())
+    return found
+
+
+def _held_atoms(g: _StereoGraph) -> set[int]:
+    """The centres of the atom LS and the ends of the bond LS, in any slot."""
+    lss: list[_LS] = [*g.atom_stereo, *g.bond_stereo]
+    if isinstance(g, StereoReactionGraph):
+        lss.extend(
+            ls
+            for c in g.stereo_changes
+            for ls in (c.reactant, c.product, c.ts)
+            if ls is not None
+        )
+    held: set[int] = set()
+    for ls in lss:
+        site = _site(ls)
+        held.update(site if isinstance(site, tuple) else (site,))
+    return held
 
 
 def _check_stereo_graph(g: object, name: str) -> None:

@@ -130,3 +130,43 @@ def test_rotor_model() -> None:
     assert pm.Rotor.model_validate_json(rotor.model_dump_json()) == rotor
     with pytest.raises(ValidationError):
         pm.Rotor(axis=(0, 1), top=(5,), symmetry=3)  # ty: ignore[unknown-argument]
+
+
+@pytest.mark.parametrize(
+    ("smiles", "centers"),
+    [
+        ("N", []),  # low-T NH3: its Tetrahedral holds it (P9)
+        ("[CH3]", [0]),
+        ("[CH2]C", [0]),  # the radical C, not the CH3
+        ("C[NH]C", []),  # an aminyl N has two neighbours
+        ("C=C", []),
+        ("C", []),
+        ("[CH2+]C", []),  # a carbocation: no lone pair, no radical
+        ("C=C[CH2]", []),  # allyl: the radical C is a planar bond's end
+    ],
+)
+def test_umbrellas(smiles: str, centers: list[int]) -> None:
+    """Three-neighbour lone-pair N, P, As and radical C left flexible (P87)."""
+    assert [u.center for u in pm.umbrellas(pm.from_smiles(smiles))] == centers
+
+
+def test_umbrella_high_t_amine() -> None:
+    """With NH3's Tetrahedral removed (high-T), its inversion is an umbrella."""
+    nh3 = pm.remove_stereo(pm.from_smiles("N"), 0)
+    assert pm.umbrellas(nh3) == [pm.Umbrella(center=0, neighbors=(1, 2, 3))]
+    pn = pm.remove_stereo(pm.from_smiles("CP(C)C"), 1)
+    assert [u.center for u in pm.umbrellas(pn)] == [1]
+
+
+def test_umbrellas_at_a_ts() -> None:
+    """The condensed graph's neighbours count: the abstracting C has four."""
+    assert pm.umbrellas(pm.examples.abstraction_ts()) == []
+    with pytest.raises(TypeError, match=r"umbrellas\(low_t\(g\)\)"):
+        pm.umbrellas(pm.without_stereo(pm.from_smiles("[CH3]")))  # ty: ignore[invalid-argument-type]
+
+
+def test_umbrella_model() -> None:
+    """A frozen model with sorted neighbours, round-tripping through JSON (P63)."""
+    umbrella = pm.Umbrella(center=0, neighbors=(3, 1, 2))
+    assert umbrella.neighbors == (1, 2, 3)
+    assert pm.Umbrella.model_validate_json(umbrella.model_dump_json()) == umbrella

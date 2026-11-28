@@ -14,7 +14,7 @@ from ._canon import (
 from ._ccv import ts_graphs
 from ._compare import deduplicate, isomorphism
 from ._display import display
-from ._flex import Rotor, reacting_core, rings, rotors
+from ._flex import Rotor, Umbrella, reacting_core, rings, rotors, umbrellas
 from ._geometry import (
     GeometryMismatches,
     embed,
@@ -81,6 +81,7 @@ __all__ = [
     "StereoReactionGraph",
     "Tetrahedral",
     "TrigonalBipyramidal",
+    "Umbrella",
     "canonical_direction",
     "canonical_enantiomer",
     "canonical_form",
@@ -117,6 +118,7 @@ __all__ = [
     "to_json",
     "transition_state",
     "ts_graphs",
+    "umbrellas",
     "with_stereo",
     "without_stereo",
 ]
