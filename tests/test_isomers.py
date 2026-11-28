@@ -29,20 +29,10 @@ def test_si_001() -> None:
         ("CCO", 1),  # no sites
         ("C[C@H](O)CC", 1),  # determined
         ("C[C@H](O)C(O)C", 2),  # one determined, one open
-        pytest.param(
-            "CC=C=CC",
-            2,
-            marks=[
-                pytest.mark.xfail(
-                    reason="the back-end drops chain LS, so deduplicate merges the "
-                    "allene's two (P45)",
-                    strict=True,
-                ),
-                pytest.mark.filterwarnings(
-                    "ignore:stereomolgraph can't hold a chain LS"
-                ),
-            ],
-        ),
+        ("CC=C=CC", 2),  # an allene's two enantiomers (P92)
+        ("C=C=C", 1),  # an achiral allene
+        ("CC=C=C=CC", 2),  # a cumulene's cis and trans
+        ("C[C@H](O)C=C=CC", 2),  # a centre and an axis
     ],
 )
 def test_count(smiles: str, count: int) -> None:
