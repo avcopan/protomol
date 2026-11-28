@@ -105,12 +105,15 @@ def test_ts_graphs_with_stereo_splits_diastereotopic_atoms() -> None:
 def test_ts_graphs_with_stereo_keeps_a_rotation() -> None:
     """(Z) → (E): no bond changes, the one PlanarBond change, twisted either way.
 
-    The two channels are the mirror-image twisted TSs (P39, P70).
+    One channel: its two mirror-image twisted TSs (P39, P70) are
+    `stereoisomers(low_t(ch))` (P84).
     """
     rct_gra, prd_gra = _sides(r"[CH2]/C=C\C", r"[CH2]/C=C/C")
-    channels = pm.ts_graphs(rct_gra, prd_gra)
-    assert len(channels) == 2
-    for ts in channels:
+    (channel,) = pm.ts_graphs(rct_gra, prd_gra)
+    assert channel.stereo_changes[0].ts is None
+    twists = pm.stereoisomers(pm.low_t(channel))
+    assert len(twists) == 2
+    for ts in (channel, *twists):
         assert (ts.breaking, ts.forming) == ((), ())
         assert [_site(change) for change in ts.stereo_changes] == [(1, 2)]
 

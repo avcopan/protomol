@@ -44,9 +44,10 @@ def low_t(
     A reaction graph's two sides are reassigned separately: each `StereoChange` slot
     follows its side's site, and a change left with no LS on either side is removed
     (no TS-only sites, P68). A
-    change at a TS site gets its `ts` slot by the TS-slot rules (P70, as
-    `reaction_graph` does), keeping the given one where the rules allow it; other `ts`
-    slots are kept as they are.
+    change at a TS site gets its `ts` slot by the TS-slot rules (P70; the scheme's
+    choice, P84), keeping the given one where the rules allow it; where they allow two
+    (the twisted TSs of a rotation), it is their LS undetermined, for `stereoisomers`
+    to split. Other `ts` slots are kept as they are.
 
     >>> from protomol import from_smiles, without_stereo
     >>> gra = from_smiles("C[C@H](N)CC")

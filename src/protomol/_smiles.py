@@ -22,6 +22,7 @@ from ._stereo import (
     Tetrahedral,
     isomers,
 )
+from ._ts import _with_ts_slot
 from ._types import (
     AnyGraph,
     GraphError,
@@ -104,8 +105,9 @@ def from_reaction_smiles(
     """The stereo reaction graph of an atom-mapped reaction SMILES (P62).
 
     Atom k is the atom with the k-th smallest map number. Each side is perceived as
-    `from_smiles` does; `without_stereo` gives the `ReactionGraph`. The `ts` slots
-    are set as `reaction_graph` sets them (P73).
+    `from_smiles` does; `without_stereo` gives the `ReactionGraph`. As a reader it
+    also sets the `ts` slots by the TS-slot rules, as `low_t` does (P84); where they
+    allow two (the twisted TSs of a rotation), the slot is their LS undetermined.
 
     >>> rxn = from_reaction_smiles("[H:1][H:2].[O:3][H:4]>>[H:1].[H:2][O:3][H:4]")
     >>> rxn.symbols
@@ -147,7 +149,7 @@ def from_reaction_smiles(
         relabel(_perceive(mol, side, charge=charge, spin=spin), _argsort(maps))
         for mol, side, maps in ((rmol, rsmi, rmap), (pmol, psmi, pmap))
     )
-    return reaction_graph(rgra, pgra)
+    return _with_ts_slot(reaction_graph(rgra, pgra))
 
 
 def _parse(smiles: str) -> Chem.Mol:

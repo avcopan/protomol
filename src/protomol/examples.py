@@ -6,6 +6,7 @@ Each is built from code; `tests/data/examples/<name>.json` holds its golden JSON
 from typing import cast
 
 from ._ccv import ts_graphs
+from ._low_t import low_t
 from ._reaction import reaction_graph
 from ._smiles import from_smiles
 from ._stereo import AtropBond, PlanarBond, StereoChange
@@ -27,14 +28,15 @@ def species() -> StereoMolGraph:
 def abstraction_ts() -> StereoReactionGraph:
     """C2H6 + OH → C2H5 + H2O (10 atoms, doublet): H abstraction, one channel.
 
-    A CH3 rotor on each side of the reacting core (open question 4).
+    A CH3 rotor, and the C···H···O torsion through the transferred H (P86). The
+    channel from `ts_graphs` gets its `ts` slots from `low_t` (P84).
 
     >>> ts = abstraction_ts()
     >>> len(ts.symbols), ts.spin
     (10, 1)
     """
     (ts,) = ts_graphs(from_smiles("CC.[OH]"), from_smiles("C[CH2].O"))
-    return ts
+    return low_t(ts)
 
 
 def stereoisomerization_ts() -> StereoReactionGraph:

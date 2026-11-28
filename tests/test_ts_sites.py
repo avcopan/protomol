@@ -8,11 +8,22 @@ The reactions and their expected TS graphs are the tables of the TS-sites guide
 import pytest
 
 import protomol as pm
-from protomol._ts import _reacting_core, _ts_sites
+from protomol._ts import _reacting_core, _ts_sites, _with_ts_slots
 
 
 def _channels(rct: str, prd: str) -> list[pm.StereoReactionGraph]:
-    return pm.ts_graphs(pm.from_smiles(rct), pm.from_smiles(prd))
+    """The `ts_graphs` channels with the `ts` slots the rules allow, one graph each.
+
+    `ts_graphs` leaves the slots empty (P84); this is what it gave before, and what
+    `stereoisomers(low_t(ch))` gives for a channel whose sides are determined.
+    """
+    return _with_slots(pm.ts_graphs(pm.from_smiles(rct), pm.from_smiles(prd)))
+
+
+def _with_slots(
+    channels: list[pm.StereoReactionGraph],
+) -> list[pm.StereoReactionGraph]:
+    return [g for ch in channels for g in _with_ts_slots(ch)]
 
 
 @pytest.mark.parametrize(
@@ -62,7 +73,7 @@ def _product(srg: pm.StereoReactionGraph, site: int | tuple[int, int]) -> pm.Ste
 
 def _reverse_is_a_channel(srg: pm.StereoReactionGraph) -> bool:
     """The reverse search finds the reverse TS, ts slots included (P81)."""
-    back = pm.ts_graphs(pm.products(srg), pm.reactants(srg))
+    back = _with_slots(pm.ts_graphs(pm.products(srg), pm.reactants(srg)))
     return any(pm.isomorphism(b, pm.reverse(srg)) is not None for b in back)
 
 
@@ -185,17 +196,31 @@ def test_addition_to_a_stereo_bond(prd: str) -> None:
     assert _reverse_is_a_channel(srg)  # β-scission gives the same TS (P81)
 
 
-def test_builders_agree() -> None:
-    """reaction_graph and low_t set the slots as ts_graphs does (P73)."""
+def test_builders_leave_slots_to_low_t() -> None:
+    """ts_graphs and reaction_graph leave the ts slots empty; low_t sets them (P84)."""
+    rct, prd = pm.from_smiles("F[C@H](Cl)Br.[I-]"), pm.from_smiles("F[C@@H](Cl)I.[Br-]")
+    (channel,) = pm.ts_graphs(rct, prd)
+    assert all(c.ts is None for c in channel.stereo_changes)
+    assert pm.reaction_graph(pm.reactants(channel), pm.products(channel)) == channel
     (srg,) = _channels("F[C@H](Cl)Br.[I-]", "F[C@@H](Cl)I.[Br-]")
-    assert pm.reaction_graph(pm.reactants(srg), pm.products(srg)) == srg
-    assert pm.low_t(srg) == srg
-    rotation = pm.reaction_graph(
-        pm.from_smiles(r"C/C=C\C"), pm.from_smiles("C/C=C/C")
-    )  # the rules allow both twists: unchosen
-    assert _ts(rotation, (1, 2)) == pm.AtropBond(atoms=_ts(rotation, (1, 2)).atoms)
-    for channel in _channels(r"C/C=C\C", "C/C=C/C"):
-        assert pm.low_t(channel) == channel  # a chosen twist is kept
+    assert pm.low_t(channel) == srg == pm.low_t(srg)
+    assert pm.stereoisomers(pm.low_t(channel)) == [srg]
+    rotation = pm.reaction_graph(pm.from_smiles(r"C/C=C\C"), pm.from_smiles("C/C=C/C"))
+    assert _change(rotation, (1, 2)).ts is None
+    twist = _ts(pm.low_t(rotation), (1, 2))  # the rules allow both twists: unchosen
+    assert twist == pm.AtropBond(atoms=twist.atoms)
+    for chosen in _channels(r"C/C=C\C", "C/C=C/C"):
+        assert pm.low_t(chosen) == chosen  # a chosen twist is kept
+
+
+def test_pipeline_rotation() -> None:
+    """ts_graphs gives one rotation channel; its TS stereoisomers are the two twists."""
+    rct, prd = pm.from_smiles(r"[CH2]/C=C\C"), pm.from_smiles(r"[CH2]/C=C/C")
+    (channel,) = pm.ts_graphs(rct, prd)
+    plus, minus = pm.stereoisomers(pm.low_t(channel))
+    assert {_ts(g, (1, 2)).parity for g in (plus, minus)} == {1, -1}
+    assert pm.isomorphism(pm.enantiomer(plus), minus) is not None  # mirror images
+    assert pm.isomorphism(plus, pm.examples.stereoisomerization_ts()) is not None
 
 
 def test_constructor_does_not_infer() -> None:
@@ -220,14 +245,14 @@ def test_stereoisomers_bifurcation() -> None:
 
 
 def test_stereoisomers_rotation() -> None:
-    """3: reaction_graph's unchosen twist gives the two channels of ts_graphs."""
+    """3: reaction_graph's channel gives the two twisted TSs, as ts_graphs' does."""
     rct, prd = pm.from_smiles(r"[CH2]/C=C\C"), pm.from_smiles(r"[CH2]/C=C/C")
     isos = pm.stereoisomers(pm.reaction_graph(rct, prd))
-    channels = pm.ts_graphs(rct, prd)
-    assert len(isos) == len(channels) == 2
+    twists = _channels(r"[CH2]/C=C\C", r"[CH2]/C=C/C")
+    assert len(isos) == len(twists) == 2
     for iso in isos:
-        assert any(pm.isomorphism(iso, c) is not None for c in channels)
-    assert pm.stereoisomers(channels[0]) == [channels[0]]  # determined: itself
+        assert any(pm.isomorphism(iso, c) is not None for c in twists)
+    assert pm.stereoisomers(twists[0]) == [twists[0]]  # determined: itself
 
 
 def test_stereoisomers_sn2() -> None:

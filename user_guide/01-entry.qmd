@@ -88,7 +88,7 @@ over through the channel's atom mapping:
 (((0, 3),), ((2, 3),))
 >>> pm.reactants(ts) == rct
 True
->>> ts == pm.examples.abstraction_ts()  # the test graph in protomol.examples
+>>> pm.low_t(ts) == pm.examples.abstraction_ts()  # the test graph, with its ts slots
 True
 >>> # the breaking C0-H3 in red, the forming O2-H3 in blue
 >>> pm.display(ts, atom_indices=True)  # doctest: +SKIP
@@ -120,7 +120,7 @@ with its mirror image:
 
 ```python
 for srg in pm.ts_graphs(rct, prd):
-    for ts in pm.stereoisomers(srg):   # the TS stereoisomers
+    for ts in pm.stereoisomers(pm.low_t(srg)):   # the TS stereoisomers (P84)
         run_ts_workflow(ts)            # ae, illustrative
 ```
 
@@ -128,8 +128,8 @@ for srg in pm.ts_graphs(rct, prd):
 
 `from_reaction_smiles` reads an atom-mapped reaction SMILES. Atom k is the atom with the
 k-th smallest map number, and every atom, H included, must be written and mapped, on both
-sides. Each side is perceived as `from_smiles` does, and the `ts` slots of the stereo
-changes stay empty until TS sites:
+sides. Each side is perceived as `from_smiles` does, and, as a reader, it sets the `ts`
+slots by the TS-slot rules, as `low_t` does:
 
 ```python
 >>> rxn = pm.from_reaction_smiles(

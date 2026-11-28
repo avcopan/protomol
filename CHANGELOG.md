@@ -22,8 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `from_reaction_smiles(smiles, *, charge=None, spin=None)` reads an atom-mapped
   reaction SMILES into a `StereoReactionGraph` (P62): atom k is the atom with the k-th
   smallest map number, each side is perceived as `from_smiles` does, and the `ts`
-  slots are set as `reaction_graph` sets them. Every atom, H included, must be mapped, and both
-  sides must have the same map numbers; the default spin is the lower of the two
+  slots are set by the TS-slot rules, as `low_t` sets them (it is a reader, P84).
+  Every atom, H included, must be mapped, and both sides must have the same map
+  numbers; the default spin is the lower of the two
   sides' radical counts.
 - `stereoisomers(g)` for `StereoMolGraph` (P65): the distinct
   determined stereoisomers, both mirror images kept, with `g`'s atom indices. Every
@@ -49,11 +50,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   One side only: that side's LS, or undetermined when the other side has a triple
   bond there (a bifurcation); a centre that swaps a neighbour: the backside
   `TrigonalBipyramidal` (inversion) or a `Tetrahedral` with `None` where the leaving
-  and attacking atoms meet (retention); a rotation: an `AtropBond`, both parities as
-  two channels; a lone-pair inversion: `None`. `ts_graphs`, `reaction_graph`,
-  `from_reaction_smiles` and `low_t` set it; constructors don't. A TS's graph, and so
-  its canonical JSON, changes (`examples.abstraction_ts()` among them); species
-  graphs don't. `ts_graphs` of a rotation now gives two channels.
+  and attacking atoms meet (retention); a rotation: an `AtropBond`, undetermined,
+  whose two parities `stereoisomers` gives; a lone-pair inversion: `None`. The rules
+  are the low-T scheme's (P84): `low_t` and the reader `from_reaction_smiles` set the
+  slots, while `ts_graphs` and `reaction_graph` (which build a reaction graph from its
+  sides) and the constructors leave them empty. The pipeline for a TS is
+  `ts_graphs` → `low_t` → `stereoisomers`, so `ts_graphs` gives one channel per
+  topology and side stereo, and a rotation's two twisted TSs are
+  `stereoisomers(low_t(ch))`. A TS's graph from `low_t`, and so its canonical JSON,
+  changes (`examples.abstraction_ts()`, which is `low_t` of its channel, among them);
+  species graphs don't.
 - `geometry_mismatches` takes a reaction graph's geometry to be its TS's (P69, P82):
   it reads the determined `ts` slots too (a `TrigonalBipyramidal` as stereomolgraph
   reads one: the widest angle is axial), and its new `reacting_bonds` field lists the

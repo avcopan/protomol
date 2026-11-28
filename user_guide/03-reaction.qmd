@@ -46,7 +46,9 @@ The centre's LS changes, so it is a `StereoChange`. Backside attack inverts the 
 takes the place of Br3 with the opposite parity. At the TS the centre is five-coordinate,
 a `TrigonalBipyramidal` with I5 and Br3 axial. Its configuration follows from the
 reactant's. A constructor takes the slots as given, so this hand-built graph leaves it
-undetermined; `reaction_graph`, `from_reaction_smiles`, `low_t` and `ts_graphs` set it.
+undetermined. The TS-slot rules are the low-T scheme's: `low_t` sets the slot, and so does
+the reader `from_reaction_smiles`, while `reaction_graph` and `ts_graphs`, which build a
+reaction graph from its sides, leave it empty.
 
 ```python
 >>> rct = pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
@@ -63,7 +65,9 @@ undetermined; `reaction_graph`, `from_reaction_smiles`, `low_t` and `ts_graphs` 
 >>> change = pm.stereo_at(ts, 0)
 >>> change.reactant == rct, change.product == prd, change.ts.kind
 (True, True, 'TrigonalBipyramidal')
->>> pm.stereo_at(pm.reaction_graph(pm.reactants(ts), pm.products(ts)), 0).ts
+>>> pm.stereo_at(pm.reaction_graph(pm.reactants(ts), pm.products(ts)), 0).ts is None
+True
+>>> pm.stereo_at(pm.low_t(ts), 0).ts
 TrigonalBipyramidal(kind='TrigonalBipyramidal', atoms=(0, 3, 5, 1, 2, 4), parity=1)
 
 ```
@@ -118,13 +122,17 @@ two channels, with the axis determined:
 
 ```
 
-`ts_graphs` gives both channels:
+`ts_graphs` gives the channel with its `ts` slot empty; `low_t` sets it to the twist,
+undetermined, and `stereoisomers` gives both twisted TSs:
 
 ```python
->>> channels = pm.ts_graphs(pm.from_smiles(r"[CH2]/C=C\C"), pm.from_smiles(r"[CH2]/C=C/C"))
->>> sorted(pm.stereo_at(ts, (1, 2)).ts.parity for ts in channels)
+>>> (rotation,) = pm.ts_graphs(pm.from_smiles(r"[CH2]/C=C\C"), pm.from_smiles(r"[CH2]/C=C/C"))
+>>> pm.stereo_at(rotation, (1, 2)).ts is None
+True
+>>> twists = pm.stereoisomers(pm.low_t(rotation))
+>>> sorted(pm.stereo_at(ts, (1, 2)).ts.parity for ts in twists)
 [-1, 1]
->>> channel in channels
+>>> any(pm.isomorphism(channel, ts) is not None for ts in twists)
 True
 
 ```
@@ -139,7 +147,7 @@ fix, so both channels give one TS:
 ```python
 >>> alkyne = pm.from_smiles("CC#CF.[OH]")
 >>> (either,) = pm.ts_graphs(alkyne, pm.from_smiles("CC(O)=[C]F"))
->>> first, second = pm.stereoisomers(either)   # one channel per product configuration
+>>> first, second = pm.stereoisomers(pm.low_t(either))   # one per product configuration
 >>> pm.stereo_at(first, (1, 2)).ts.parity is None
 True
 >>> first == second, pm.transition_state(first) == pm.transition_state(second)

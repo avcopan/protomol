@@ -349,7 +349,7 @@ def _sn2_ts_geometry(srg: pm.StereoReactionGraph, center: int) -> ag.Geometry:
 def test_geometry_mismatches_sn2_ts() -> None:
     """An SN2 TS geometry reads as the backside TBP; its mirror image doesn't."""
     rct, prd = pm.from_smiles("F[C@H](Cl)Br.[I-]"), pm.from_smiles("F[C@@H](Cl)I.[Br-]")
-    (backside,) = pm.ts_graphs(rct, prd)
+    (backside,) = (pm.low_t(ch) for ch in pm.ts_graphs(rct, prd))  # P84
     geo = _sn2_ts_geometry(backside, 1)
     (change,) = backside.stereo_changes
     assert isinstance(change.ts, pm.TrigonalBipyramidal)
@@ -362,7 +362,8 @@ def test_geometry_mismatches_sn2_ts() -> None:
 
 def test_geometry_mismatches_twisted_ts() -> None:
     """A twisted but-2-ene TS agrees with one AtropBond parity; reflected, the other."""
-    plus, minus = pm.ts_graphs(pm.from_smiles(r"C/C=C\C"), pm.from_smiles("C/C=C/C"))
+    (channel,) = pm.ts_graphs(pm.from_smiles(r"C/C=C\C"), pm.from_smiles("C/C=C/C"))
+    plus, minus = pm.stereoisomers(pm.low_t(channel))  # the two twists (P84)
     geo = ag.twist(pm.embed(pm.reactants(plus)), (1, 2), 90, degrees=True)
     mirror = ag.reflect(geo, [0.0, 0.0, 1.0])
     # The reflection also inverts the CH3 sites' trivial LS: look at C1=C2 only

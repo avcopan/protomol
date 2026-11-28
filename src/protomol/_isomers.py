@@ -40,9 +40,10 @@ def stereoisomers(
 
     On a reaction graph each change's side slots are expanded, then its `ts` slot is
     set by the TS-slot rules (P70; a determined slot the rules allow is kept), so a
-    rotation gives its two twisted TSs. A bifurcation's `ts` slot stays undetermined:
-    one graph per product configuration, the channels (P74); `transition_state` gives
-    their shared TS.
+    rotation gives its two twisted TSs and `stereoisomers(low_t(ch))` gives a
+    `ts_graphs` channel's TS stereoisomers (P84). A bifurcation's `ts` slot stays
+    undetermined: one graph per product configuration, the channels (P74);
+    `transition_state` gives their shared TS.
 
     >>> from protomol import from_smiles, stereo_at
     >>> isos = stereoisomers(from_smiles("CC(O)CC"))  # butan-2-ol: (R) and (S)
@@ -85,10 +86,11 @@ def transition_state(srg: StereoReactionGraph) -> StereoReactionGraph:
     it is. A TS's stored identity is
     `canonical_direction(canonical_enantiomer(transition_state(g)))` (P60).
 
-    >>> from protomol import from_smiles, ts_graphs
+    >>> from protomol import from_smiles, low_t, ts_graphs
     >>> rct = from_smiles("CC#CF.[OH]")
     >>> (z,) = ts_graphs(rct, from_smiles(r"C/C(O)=[C]\F"))
     >>> (e,) = ts_graphs(rct, from_smiles(r"C/C(O)=[C]/F"))
+    >>> z, e = low_t(z), low_t(e)  # the TS slots, by the scheme (P84)
     >>> z == e, transition_state(z) == transition_state(e)
     (False, True)
 

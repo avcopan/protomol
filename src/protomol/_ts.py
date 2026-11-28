@@ -55,7 +55,7 @@ def _ts_sites(gra: StereoReactionGraph) -> tuple[_Site, ...]:
     r"""The sites of the LS and changes with an atom in the reacting core, sorted.
 
     >>> from protomol import from_smiles, ts_graphs
-    >>> rotation, _ = ts_graphs(from_smiles(r"C/C=C\C"), from_smiles("C/C=C/C"))
+    >>> (rotation,) = ts_graphs(from_smiles(r"C/C=C\C"), from_smiles("C/C=C/C"))
     >>> _ts_sites(rotation)
     ((1, 2),)
     """
