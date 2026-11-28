@@ -206,6 +206,48 @@ def test_butatriene_gets_planar_chain() -> None:
     assert ls.parity is None
 
 
+@pytest.mark.parametrize(
+    ("smiles", "cis"),
+    [
+        ("C/C=C=C=C/C", False),
+        ("C\\C=C=C=C\\C", False),
+        ("C/C=C=C=C\\C", True),
+        ("C(/C)=C=C=C/C", True),  # a substituent written after its end
+        ("F/C(C)=C=C=C/C", False),  # F trans to the far CH3
+    ],
+)
+def test_cumulene_directions_are_read(smiles: str, *, cis: bool) -> None:
+    r"""`/` and `\` across a cumulene give cis or trans, as on a double bond (P92)."""
+    g = _from_smiles_quietly(smiles)
+    (ls,) = g.bond_stereo
+    assert ls.chain
+    assert ls.parity == 0
+    symbols = [None if i is None else g.symbols[i] for i in ls.atoms]
+    near_symbol = "F" if "F" in symbols else "C"
+    (near,) = (k for k in (0, 1) if symbols[k] == near_symbol)
+    (far,) = (k for k in (4, 5) if symbols[k] == "C")
+    assert (far - near == 4) is cis  # parity 0: a is cis to c, b to d
+    back = pm.from_geometry(pm.embed(g))
+    assert pm.canonical_json(back) == pm.canonical_json(g)
+
+
+def test_cumulene_directions_on_one_end_leave_it_undetermined() -> None:
+    """A `/` on one end only, or on an allene, determines nothing."""
+    for smiles in ("C/C=C=C=CC", "C/C=C=C/C"):
+        (ls,) = _from_smiles_quietly(smiles).bond_stereo
+        assert ls.parity is None, smiles
+
+
+def test_cumulene_spellings_give_one_graph() -> None:
+    """The two spellings of trans differ from cis."""
+    trans = {
+        pm.canonical_json(_from_smiles_quietly(s))
+        for s in ("C/C=C=C=C/C", "C\\C=C=C=C\\C")
+    }
+    assert len(trans) == 1
+    assert pm.canonical_json(_from_smiles_quietly("C/C=C=C=C\\C")) not in trans
+
+
 def test_pentatetraene_gets_atrop_chain() -> None:
     """CC=C=C=C=CC: four double bonds, an AtropBond on (1, 5) with chain (2, 3, 4)."""
     g = _from_smiles_quietly("CC=C=C=C=CC")

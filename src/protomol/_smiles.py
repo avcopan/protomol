@@ -64,7 +64,7 @@ _TETRAHEDRAL_TAGS = {
 def from_smiles(
     smiles: str, charge: int | None = None, spin: int | None = None
 ) -> StereoMolGraph:
-    """The stereo graph of a SMILES, with every atom explicit (stereomol's index rule).
+    r"""The stereo graph of a SMILES, with every atom explicit (stereomol's index rule).
 
     The atoms are the SMILES atoms in SMILES order, `[H]` atoms included where they are
     written, then the implicit H in the order of the atoms they're bonded to.
@@ -72,9 +72,10 @@ def from_smiles(
     Stereo uses the low-T scheme. Sites whose two configurations give the same graph get
     a fixed parity. Stereo elements the SMILES leaves unspecified stay undetermined
     (parity None) until `stereoisomers`. A cumulated chain gets one LS on its ends, a
-    `PlanarBond` or an `AtropBond` with the inner atoms as its `chain`; RDKit doesn't
-    read allene stereo, so it is never determined by the SMILES. A double bond or chain
-    has stereo only if neither end is sp (linear).
+    `PlanarBond` or an `AtropBond` with the inner atoms as its `chain`. A cumulene's
+    `/` and `\` are read as a double bond's (`C/C=C=C=C/C` is trans); allene stereo
+    has no RDKit reading, so it is never determined by the SMILES. A double bond or
+    chain has stereo only if neither end is sp (linear).
 
     >>> gra = from_smiles("[H]OC")
     >>> gra.symbols
@@ -164,8 +165,38 @@ def _parse(smiles: str) -> Chem.Mol:
         msg = f"RDKit can't parse the SMILES {smiles!r}"
         raise GraphError(msg)
     _restore_dropped_chiral_tags(mol, smiles, params)
+    _keep_bond_directions(mol, smiles, params)
     _place_lone_pairs_like_implicit_hs(mol)
     return mol
+
+
+# Bond properties that hold a `/` or `\` of the SMILES, for a cumulene's ends (P92)
+_DIRECTION_UP = "_protomol_direction_up"  # bool: `/` (ENDUPRIGHT)
+_DIRECTION_BEGIN = "_protomol_direction_begin"  # int: the atom written first
+
+
+def _keep_bond_directions(
+    mol: Chem.Mol, smiles: str, params: Chem.SmilesParserParams
+) -> None:
+    r"""Keep the `/` and `\` that RDKit's sanitization drops next to a cumulene.
+
+    RDKit doesn't read cis/trans across a cumulated chain and clears the bond
+    directions there; an unsanitized parse keeps them. Each directed bond of the
+    unsanitized parse is marked on `mol`'s bond between the same atoms, for
+    `_with_chain_directions`.
+    """
+    unsanitized_params = Chem.SmilesParserParams()
+    unsanitized_params.removeHs = params.removeHs
+    unsanitized_params.sanitize = False
+    raw = Chem.MolFromSmiles(smiles, unsanitized_params)
+    directions = (Chem.BondDir.ENDUPRIGHT, Chem.BondDir.ENDDOWNRIGHT)
+    for raw_bond in raw.GetBonds():
+        if raw_bond.GetBondDir() not in directions:
+            continue
+        begin, end = raw_bond.GetBeginAtomIdx(), raw_bond.GetEndAtomIdx()
+        bond = mol.GetBondBetweenAtoms(begin, end)
+        bond.SetBoolProp(_DIRECTION_UP, raw_bond.GetBondDir() == directions[0])
+        bond.SetIntProp(_DIRECTION_BEGIN, begin)
 
 
 def _perceive(
@@ -269,7 +300,7 @@ def _from_rdkit_mol(mol: Chem.Mol, *, charge: int, spin: int) -> StereoMolGraph:
         assert isinstance(gra, StereoMolGraph)  # noqa: S101  (narrows the type)
         linear = _linear_atoms(mol)
         for chain in _cumulated_chains(mol):
-            gra = _with_chain_stereo(gra, chain, linear)
+            gra = _with_chain_stereo(gra, chain, linear, mol)
         gra = _without_linear_bond_stereo(gra, linear)
         gra = _without_alkenyl_radical_bond_stereo(mol, gra)
         gra = _with_pyramidal_lss(mol, gra)
@@ -397,14 +428,15 @@ def _chain_stereo(
 
 
 def _with_chain_stereo(
-    gra: StereoMolGraph, chain: tuple[int, ...], linear: set[int]
+    gra: StereoMolGraph, chain: tuple[int, ...], linear: set[int], mol: Chem.Mol
 ) -> StereoMolGraph:
-    """`gra` with the per-bond LS on the chain's bonds replaced by the chain LS.
+    r"""`gra` with the per-bond LS on the chain's bonds replaced by the chain LS.
 
     The chain LS gets its first isomer if the chain is trivial: if either end's two
     substituents are equivalent atoms. "Equivalent" is approximated by equal
     Weisfeiler-Lehman hashes of the stereo-free graph; the exact test comes with the
-    canonical form (Phase 3).
+    canonical form (Phase 3). Otherwise a `PlanarBond` is determined by the SMILES's
+    `/` and `\` at its ends, if both ends have one.
     """
     for bond in itertools.pairwise(chain):
         if stereo_at(gra, bond) is not None:
@@ -421,7 +453,40 @@ def _with_chain_stereo(
         for x, y in ((a, b), (c, d))
     ):
         ls = isomers(ls)[0]
+    elif isinstance(ls, PlanarBond):
+        ls = _with_chain_directions(mol, ls)
     return with_stereo(gra, ls)
+
+
+def _with_chain_directions(mol: Chem.Mol, ls: PlanarBond) -> PlanarBond:
+    r"""The chain `PlanarBond` set by the `/` and `\` at its ends, if both have one.
+
+    Read as for a double bond: in `X/E`, X is below E; in `E/X`, X is above E; `\`
+    the other way round. Substituents on the same side are cis.
+    """
+    a, b, end1, end2, c, d = ls.atoms
+    up1, up2 = _is_up(mol, end1, a, b), _is_up(mol, end2, c, d)
+    if up1 is None or up2 is None:
+        return ls
+    atoms = (a, b, end1, end2, c, d) if up1 == up2 else (a, b, end1, end2, d, c)
+    return PlanarBond(atoms=atoms, parity=0, chain=ls.chain)
+
+
+def _is_up(
+    mol: Chem.Mol, end: int, first: int | None, second: int | None
+) -> bool | None:
+    """Whether `first` is above `end`, from a directed bond of either substituent."""
+    for sub, other in ((first, False), (second, True)):
+        if sub is None:
+            continue
+        bond = mol.GetBondBetweenAtoms(end, sub)
+        if bond is None or not bond.HasProp(_DIRECTION_UP):
+            continue
+        up = bond.GetBoolProp(_DIRECTION_UP) != (
+            bond.GetIntProp(_DIRECTION_BEGIN) == sub
+        )
+        return up != other
+    return None
 
 
 def _lone_pairs(atom: Chem.Atom) -> int:
