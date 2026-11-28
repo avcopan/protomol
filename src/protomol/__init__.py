@@ -14,7 +14,15 @@ from ._canon import (
 from ._ccv import ts_graphs
 from ._compare import deduplicate, isomorphism
 from ._display import display
-from ._flex import Rotor, Umbrella, reacting_core, rings, rotors, umbrellas
+from ._flex import (
+    Rotor,
+    Umbrella,
+    reacting_core,
+    rings,
+    rotors,
+    symmetry_number,
+    umbrellas,
+)
 from ._geometry import (
     GeometryMismatches,
     embed,
@@ -115,6 +123,7 @@ __all__ = [
     "site",
     "stereo_at",
     "stereoisomers",
+    "symmetry_number",
     "to_json",
     "transition_state",
     "ts_graphs",

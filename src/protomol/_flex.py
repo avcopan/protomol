@@ -1,19 +1,21 @@
 """Flexibility and the symmetry number (Phase 4, P83-P90).
 
-`rings` and `reacting_core` read only the topology, so they take any graph. `rotors`
-and `umbrellas` read the dynamical model, the graph's LS set (P9), so they take a
-stereo graph only (P83): a plain one gets its sites from a scheme first,
-`rotors(low_t(g))`. A reaction
+`rings` and `reacting_core` read only the topology, so they take any graph. `rotors`,
+`umbrellas` and `symmetry_number` read the dynamical model, the graph's LS set (P9),
+so they take a stereo graph only (P83): a plain one gets its sites from a scheme
+first, `rotors(low_t(g))`. A reaction
 graph is read on its condensed graph (every bond, breaking and forming too).
 """
 
 import itertools
+import warnings
 from typing import Annotated
 
 import networkx as nx
 from pydantic import AfterValidator, BaseModel, ConfigDict
 from rdkit import Chem
 
+from ._backend import to_smg
 from ._lewis import _lewis
 from ._reaction import products, reactants
 from ._stereo import AtropBond, PlanarBond
@@ -21,6 +23,7 @@ from ._ts import _reacting_core
 from ._types import (
     _LS,
     AnyGraph,
+    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -28,7 +31,10 @@ from ._types import (
     _nx,
     _Pair,
     _site,
+    is_determined,
 )
+from ._vendor.stereomolgraph.algorithms.circular import color_refine_smg
+from ._vendor.stereomolgraph.algorithms.isomorphism import vf2pp_all_isomorphisms
 
 type _StereoGraph = StereoMolGraph | StereoReactionGraph
 
@@ -267,6 +273,76 @@ def umbrellas(g: StereoMolGraph | StereoReactionGraph) -> list[Umbrella]:
     three = {i for i in nxg if nxg.degree(i) == 3}  # noqa: PLR2004
     centers = (three & _pyramidal_atoms(g)) - _held_atoms(g)
     return [Umbrella(center=i, neighbors=tuple(nxg[i])) for i in sorted(centers)]
+
+
+def symmetry_number(g: StereoMolGraph | StereoReactionGraph) -> int:
+    """The symmetry number: the number of stereo-preserving automorphisms (P89).
+
+    It is the total, for MESS's `SymmetryFactor` with every rotor at `Symmetry 1`
+    (P64). A reaction graph's is its condensed graph's. Chain LS count, so allene is 4
+    (D2d). Rings are fluxional (P88), so a ring with a flexible bond is refused until a
+    ring model exists (P90): its fluxional count would not match RRHO on one conformer.
+
+    A centre or bond no LS holds is flexible too, so its inversion is counted (P91):
+    isopropyl is 18 and vinyl 2, for a model that spans both forms (MESS's `Umbrella`,
+    or the forms as conformers). With RRHO on one well, divide by 2 per umbrella; the
+    result then includes the optical isomers (sec-butyl: 9 / 2).
+
+    >>> from protomol import from_smiles
+    >>> symmetry_number(from_smiles("C")), symmetry_number(from_smiles("CC"))
+    (12, 18)
+    >>> symmetry_number(from_smiles("C=C=C"))
+    4
+
+    Raises:
+        TypeError: If `g` is not a stereo graph (P83).
+        GraphError: If an LS is undetermined (`stereoisomers` gives the determined
+            graphs, whose sigma may differ: meso against dl; an undetermined `ts` slot
+            is allowed), or if a ring of 4 or more atoms has a bond no bond LS holds
+            (PLAN open question 25: use an interim sigma).
+    """
+    _check_stereo_graph(g, "symmetry_number")
+    if not is_determined(g):
+        msg = (
+            "symmetry_number needs every LS determined (isomers can differ in sigma); "
+            "use stereoisomers(g)"
+        )
+        raise GraphError(msg)
+    held = _held_bonds(g)
+    for ring in rings(g):
+        bonds = {tuple(sorted(p)) for p in itertools.pairwise((*ring, ring[0]))}
+        if len(ring) >= 4 and not bonds <= held:  # noqa: PLR2004
+            msg = (
+                f"The ring {ring} is flexible (a bond with no bond LS), and sigma for "
+                "ring conformers isn't settled yet (open question 25): use an interim "
+                "sigma"
+            )
+            raise GraphError(msg)
+    chains = [ls for ls in g.bond_stereo if ls.chain]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # to_smg drops the chain LS, kept below
+        smg = to_smg(g)
+    labels = color_refine_smg(smg)
+    mappings = vf2pp_all_isomorphisms(
+        smg,
+        smg,
+        stereo=True,
+        stereo_change=isinstance(g, StereoReactionGraph),  # the change slots too
+        atom_labels=(labels, labels),
+    )
+    if not chains:
+        return sum(1 for _ in mappings)
+    lss = set(g.bond_stereo)
+    return sum(1 for m in mappings if all(_mapped(ls, m) in lss for ls in chains))
+
+
+def _mapped(
+    ls: PlanarBond | AtropBond, mapping: dict[int, int]
+) -> PlanarBond | AtropBond:
+    """The LS with its atoms moved by an automorphism (normalized by the model)."""
+    atoms = tuple(None if a is None else mapping[a] for a in ls.atoms)
+    chain = tuple(mapping[a] for a in ls.chain)
+    return type(ls).model_validate({**dict(ls), "atoms": atoms, "chain": chain})
 
 
 def _pyramidal_atoms(g: _StereoGraph) -> set[int]:

@@ -62,6 +62,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`[CH3]`; a high-T NH3). At a TS the condensed graph's neighbours and every change
   slot count.
 
+- `symmetry_number(g)` (P64, P89, P90), for stereo graphs only: the number of
+  stereo-preserving automorphisms, the total σ for MESS's `SymmetryFactor` (every
+  rotor at `Symmetry 1`); a TS's on its condensed graph, its change slots included.
+  Chain LS count (allene 4), filtered on the back-end's automorphisms. It raises
+  `GraphError` for an undetermined LS (an undetermined `ts` slot is allowed) and for a
+  flexible ring of 4 or more atoms (a bond no bond LS holds), until a ring model
+  exists. Tested on the Experiments-SymmetryNumbers `sigma.csv` and `kinbot.csv`
+  sets (`tests/data/symmetry_numbers/`, a `slow` marker), with the species where
+  |Aut| differs from the expected value listed with the reason.
+
 ### Changed
 
 - TS sites (P67-P74, P80, P81): the `ts` slot of each change at a TS site (an LS with

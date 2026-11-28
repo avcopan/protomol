@@ -170,3 +170,62 @@ def test_umbrella_model() -> None:
     umbrella = pm.Umbrella(center=0, neighbors=(3, 1, 2))
     assert umbrella.neighbors == (1, 2, 3)
     assert pm.Umbrella.model_validate_json(umbrella.model_dump_json()) == umbrella
+
+
+@pytest.mark.parametrize(
+    ("smiles", "sigma"),
+    [
+        ("C", 12),
+        ("CC", 18),  # 6 external x 3 rotor
+        ("N", 3),  # low-T: pyramidal
+        ("c1ccccc1", 12),  # fully held ring
+        ("C1CC1", 6),  # a 3-ring passes
+        ("C=C", 4),
+        ("C=C=C", 4),  # D2d: the chain AtropBond counts (P89)
+        ("C=C=C=C", 4),  # D2h: the chain PlanarBond
+        ("CC#CC", 18),
+        ("[CH3]", 6),  # its umbrella counts the inversion (P87)
+        ("OO", 2),
+    ],
+)
+def test_symmetry_number(smiles: str, sigma: int) -> None:
+    """The stereo-preserving automorphisms, chain LS included (P89)."""
+    assert pm.symmetry_number(pm.from_smiles(smiles)) == sigma
+
+
+def test_symmetry_number_high_t_nh3() -> None:
+    """Without its Tetrahedral, NH3 counts its inversion: 6."""
+    assert pm.symmetry_number(pm.remove_stereo(pm.from_smiles("N"), 0)) == 6
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")  # deduplicate drops chain LS
+def test_symmetry_number_stereoisomers() -> None:
+    """An undetermined LS raises; the meso form and the dl pair differ (P89)."""
+    gra = pm.from_smiles("CC(O)C(O)C")
+    with pytest.raises(pm.GraphError, match="stereoisomers"):
+        pm.symmetry_number(gra)
+    assert sorted(pm.symmetry_number(g) for g in pm.stereoisomers(gra)) == [9, 18, 18]
+    # 2,3-pentadiene: a chiral allene axis (C2), with two CH3 rotors
+    assert {
+        pm.symmetry_number(g) for g in pm.stereoisomers(pm.from_smiles("CC=C=CC"))
+    } == {18}
+
+
+@pytest.mark.parametrize("smiles", ["C1CCC1", "C1CCCCC1", "C1=CCC1"])
+def test_symmetry_number_refuses_flexible_rings(smiles: str) -> None:
+    """A ring of 4 or more atoms with a bond no LS holds is refused (P90)."""
+    with pytest.raises(pm.GraphError, match="open question 25"):
+        pm.symmetry_number(pm.from_smiles(smiles))
+
+
+def test_symmetry_number_at_a_ts() -> None:
+    """A TS's automorphisms keep its change slots too.
+
+    The abstraction TS has only its CH3 rotor (3): swapping C0's two H inverts the
+    centre's determined slots, a reflection. The twisted TS of the rotation is chiral,
+    with its CH3 rotor (3).
+    """
+    assert pm.symmetry_number(pm.examples.abstraction_ts()) == 3
+    assert pm.symmetry_number(pm.examples.stereoisomerization_ts()) == 3
+    with pytest.raises(TypeError, match=r"symmetry_number\(low_t\(g\)\)"):
+        pm.symmetry_number(pm.without_stereo(pm.from_smiles("C")))  # ty: ignore[invalid-argument-type]

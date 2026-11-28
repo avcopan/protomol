@@ -104,6 +104,7 @@ addopts = [
     "--cov-report=html",
 ]
 doctest_optionflags = "NORMALIZE_WHITESPACE"
+markers = ["slow: the symmetry-number benchmark sets (about 20 s)"]
 
 # Pytest-cov configurations
 [tool.coverage.run]

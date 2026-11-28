@@ -90,15 +90,24 @@ well: a radical C such as CH3's, or an amine N that a scheme left without its
 
 ```
 
-::: {.callout-note}
-Planned: Phase 4, Step 6 (`symmetry_number`).
-:::
+The symmetry number is the total number of stereo-preserving automorphisms, for MESS's
+`SymmetryFactor` with every rotor at `Symmetry 1`. It needs every LS determined, since
+stereoisomers can differ in it, and it refuses a ring of 4 or more atoms with a flexible
+bond until a ring model exists (pm open question 25): there, use an interim value.
 
 ```python
-pm.symmetry_number(smg)                  # total |Aut|: 12 for CH4, 18 for ethane
+>>> pm.symmetry_number(pm.from_smiles("C")), pm.symmetry_number(pm.from_smiles("CC"))
+(12, 18)
+>>> pm.symmetry_number(pm.from_smiles("C=C=C"))  # allene: D2d
+4
+>>> pm.symmetry_number(pm.from_smiles("C1CCCCC1"))
+Traceback (most recent call last):
+...
+protomol._types.GraphError: The ring (0, 1, 2, 3, 4, 5) is flexible (a bond with no bond LS), and sigma for ring conformers isn't settled yet (open question 25): use an interim sigma
+
 ```
 
-MESS-PF also takes `smg.spin` (as 2S + 1) and the symmetry number.
+MESS-PF also takes `smg.spin` (as 2S + 1).
 
 ## The kinetics network
 
