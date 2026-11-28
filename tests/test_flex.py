@@ -3,7 +3,10 @@
 Atom indices are those of `from_smiles`; a TS's are its reactants'.
 """
 
+import itertools
+
 import pytest
+from pydantic import ValidationError
 
 import protomol as pm
 
@@ -46,3 +49,84 @@ def test_reacting_core() -> None:
     assert pm.reacting_core(pm.examples.abstraction_ts()) == frozenset({0, 2, 3})
     with pytest.raises(TypeError, match="takes a reaction graph"):
         pm.reacting_core(pm.from_smiles("CC"))  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    ("smiles", "rotors"),
+    [
+        ("CC", [((0, 1), (5, 6, 7))]),
+        ("CO", [((0, 1), (5,))]),  # the OH's H turns
+        ("Cc1ccccc1", [((1, 0), (7, 8, 9))]),  # the CH3 is the smaller side
+        ("CC#CC", [((0, 3), (7, 8, 9))]),  # one axis across the linear chain
+        ("C", []),
+        ("C=C", []),  # a PlanarBond holds it
+        ("c1ccccc1", []),
+        ("C1CCCCC1", []),  # ring bonds: rigid
+        ("C=C=C", []),  # the chain AtropBond holds the chain
+        ("C#C", []),  # no neighbour beyond the chain's ends
+        # examples.species(): 2 CH3, the OH, and C1-C3 (7 atoms a side: C3's turns)
+        (
+            "C[C@@H](O)/C=C/C",
+            [
+                ((1, 0), (6, 7, 8)),
+                ((1, 2), (10,)),
+                ((1, 3), (4, 5, 11, 12, 13, 14, 15)),
+                ((4, 5), (13, 14, 15)),
+            ],
+        ),
+    ],
+)
+def test_rotors(
+    smiles: str, rotors: list[tuple[tuple[int, int], tuple[int, ...]]]
+) -> None:
+    """A bond with no bond LS, in no ring, with no linear end (P86)."""
+    expected = [pm.Rotor(axis=axis, top=top) for axis, top in rotors]
+    assert pm.rotors(pm.from_smiles(smiles)) == expected
+
+
+def test_rotors_held_by_an_atrop_bond() -> None:
+    """An AtropBond on a single bond holds its torsion (P9): butadiene's C1-C2."""
+    gra = pm.from_smiles("C=CC=C")
+    assert [r.axis for r in pm.rotors(gra)] == [(1, 2)]
+    held = pm.with_stereo(gra, pm.AtropBond(atoms=(0, 6, 1, 2, 3, 7), parity=1))
+    assert pm.rotors(held) == []
+
+
+def test_rotors_at_a_ts() -> None:
+    """The CH3 next to the core, and one C···O torsion through the transferred H."""
+    ts = pm.examples.abstraction_ts()
+    assert pm.rotors(ts) == [
+        pm.Rotor(axis=(0, 1), top=(6, 7, 8)),
+        pm.Rotor(axis=(0, 2), top=(9,)),
+    ]
+    assert pm.rotors(pm.low_t(ts)) == pm.rotors(ts)  # the ts slots don't matter
+    (bare,) = pm.ts_graphs(pm.from_smiles("CC.[OH]"), pm.from_smiles("C[CH2].O"))
+    assert pm.rotors(bare) == pm.rotors(ts)
+    # the rotation's twisting bond is held at the TS (its AtropBond); the CH3 turns
+    rotation = pm.examples.stereoisomerization_ts()
+    assert pm.rotors(rotation) == [pm.Rotor(axis=(2, 3), top=(8, 9, 10))]
+
+
+def test_rotors_cyclic_ts() -> None:
+    """A ring of the condensed graph is rigid: the 1,4 H shift's ring bonds turn not."""
+    (ts,) = pm.ts_graphs(pm.from_smiles("[CH2]CCO"), pm.from_smiles("CCC[O]"))
+    (ring,) = pm.rings(ts)
+    ring_bonds = {frozenset(p) for p in itertools.pairwise((*ring, ring[0]))}
+    assert all(frozenset(r.axis) not in ring_bonds for r in pm.rotors(ts))
+
+
+def test_rotors_take_stereo_graphs_only() -> None:
+    """A plain graph gets its sites from a scheme first (P83)."""
+    gra = pm.without_stereo(pm.from_smiles("CC"))
+    with pytest.raises(TypeError, match=r"rotors\(low_t\(g\)\)"):
+        pm.rotors(gra)  # ty: ignore[invalid-argument-type]
+    assert pm.rotors(pm.low_t(gra)) == [pm.Rotor(axis=(0, 1), top=(5, 6, 7))]
+
+
+def test_rotor_model() -> None:
+    """A frozen model with sorted tops, round-tripping through JSON (P63)."""
+    rotor = pm.Rotor(axis=(0, 1), top=(7, 5, 6))
+    assert rotor.top == (5, 6, 7)
+    assert pm.Rotor.model_validate_json(rotor.model_dump_json()) == rotor
+    with pytest.raises(ValidationError):
+        pm.Rotor(axis=(0, 1), top=(5,), symmetry=3)  # ty: ignore[unknown-argument]

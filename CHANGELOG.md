@@ -48,6 +48,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in v1, P88); `reacting_core` is the atoms CREST holds at a TS, those of the
   breaking and forming bonds, or of the changing sites when no bond changes.
 
+- `rotors(g) -> list[Rotor]` and `Rotor(axis, top)`, a frozen model (P63, P85, P86),
+  for stereo graphs only (P83): a bond with no bond LS, in no ring, with a neighbour
+  beyond each end and no linear (sp) end is a rotor axis; a linear chain gives one
+  axis between its outer ends (2-butyne). `top` is the smaller side, with no axis
+  atom (MESS's `Group`). At a TS the condensed graph is read, its rings are rigid, a
+  transferred atom counts as linear, and a bond LS in any slot of a change holds its
+  bond.
+
 ### Changed
 
 - TS sites (P67-P74, P80, P81): the `ts` slot of each change at a TS site (an LS with

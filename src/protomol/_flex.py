@@ -1,13 +1,55 @@
 """Flexibility and the symmetry number (Phase 4, P83-P90).
 
-`rings` and `reacting_core` read only the topology, so they take any graph. A
-reaction graph is read on its condensed graph (every bond, breaking and forming too).
+`rings` and `reacting_core` read only the topology, so they take any graph. `rotors`
+reads the dynamical model, the graph's LS set (P9), so it takes a stereo graph only
+(P83): a plain one gets its sites from a scheme first, `rotors(low_t(g))`. A reaction
+graph is read on its condensed graph (every bond, breaking and forming too).
 """
 
-import networkx as nx
+import itertools
+from typing import Annotated
 
+import networkx as nx
+from pydantic import AfterValidator, BaseModel, ConfigDict
+
+from ._lewis import _lewis
+from ._reaction import products, reactants
+from ._stereo import AtropBond, PlanarBond
 from ._ts import _reacting_core
-from ._types import AnyGraph, ReactionGraph, StereoReactionGraph, _nx
+from ._types import (
+    AnyGraph,
+    MolGraph,
+    ReactionGraph,
+    StereoMolGraph,
+    StereoReactionGraph,
+    _nx,
+    _Pair,
+    _site,
+)
+
+type _StereoGraph = StereoMolGraph | StereoReactionGraph
+
+
+def _sorted_atoms(atoms: tuple[int, ...]) -> tuple[int, ...]:
+    return tuple(sorted(atoms))
+
+
+class Rotor(BaseModel):
+    """A hindered rotor: the torsion about `axis` that turns `top` (P85, P86).
+
+    `axis` is `(a, b)`, with the top hanging off b. For a linear chain (2-butyne's
+    C≡C) a and b are the chain's outer ends, which aren't bonded. `top` is the atoms
+    that turn, sorted, with no axis atom (MESS's `Group`): the smaller side by atom
+    count, and on a tie the side of the higher-indexed end, so that a < b.
+
+    >>> Rotor(axis=(0, 1), top=(7, 5, 6))
+    Rotor(axis=(0, 1), top=(5, 6, 7))
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    axis: tuple[int, int]
+    top: Annotated[tuple[int, ...], AfterValidator(_sorted_atoms)]
 
 
 def rings(g: AnyGraph) -> list[tuple[int, ...]]:
@@ -56,3 +98,136 @@ def reacting_core(g: ReactionGraph | StereoReactionGraph) -> frozenset[int]:
         msg = f"reacting_core takes a reaction graph, got {g!r}"
         raise TypeError(msg)
     return _reacting_core(g)
+
+
+def rotors(g: StereoMolGraph | StereoReactionGraph) -> list[Rotor]:
+    """The hindered rotors of a stereo graph, sorted by their axes' atoms (P86).
+
+    A bond is a rotor axis when no bond LS holds it (P9), it is in no ring, each end
+    has another neighbour, and neither end is linear (sp: a triple bond or two double
+    bonds). A linear chain (2-butyne's C≡C, or a cumulene with no chain LS) gives one
+    axis between its outer ends; a chain LS holds it. At a TS the rules run on the
+    condensed graph: a ring there is rigid (a cyclic TS too), an atom is linear if it
+    is sp on both sides, a transferred atom (one breaking and one forming bond, the H
+    of C···H···O) is linear, and a bond LS in any slot of a change holds its bond. To
+    hold another torsion, put an `AtropBond` on it.
+
+    >>> from protomol import from_smiles
+    >>> rotors(from_smiles("CC"))
+    [Rotor(axis=(0, 1), top=(5, 6, 7))]
+    >>> rotors(from_smiles("CC#CC"))  # one rotor across the linear chain
+    [Rotor(axis=(0, 3), top=(7, 8, 9))]
+    >>> rotors(from_smiles("C=C")), rotors(from_smiles("C1CCCCC1"))
+    ([], [])
+
+    Raises:
+        TypeError: If `g` is not a stereo graph (`rotors(low_t(g))` gives a plain one
+            its sites, P83).
+        GraphError: If no Lewis structure fits a side (to find the linear atoms).
+    """
+    _check_stereo_graph(g, "rotors")
+    nxg = _nx(g)
+    linear = _linear_atoms(g)
+    held = _held_bonds(g)
+    bridges = {frozenset(b) for b in nx.bridges(nxg)}
+    found: list[Rotor] = []
+    for a in sorted(set(nxg) - linear):
+        for c in sorted(nxg[a]):
+            path = _linear_path(nxg, linear, a, c)
+            if path is None:
+                continue
+            b = path[-1]
+            if (
+                a < b
+                and nxg.degree(a) > 1
+                and nxg.degree(b) > 1
+                and (a, b) not in held
+                and all(frozenset(p) in bridges for p in itertools.pairwise(path))
+            ):
+                found.append(_rotor(nxg, path))
+    return sorted(found, key=lambda r: sorted(r.axis))
+
+
+def _linear_path(nxg: nx.Graph, linear: set[int], a: int, c: int) -> list[int] | None:
+    """The path from `a` through `c`, on through linear atoms, to a non-linear one."""
+    path = [a, c]
+    while path[-1] in linear:
+        (nxt,) = (x for x in nxg[path[-1]] if x != path[-2])
+        if nxt in path:  # a ring of linear atoms: no axis
+            return None
+        path.append(nxt)
+    return path
+
+
+def _rotor(nxg: nx.Graph, path: list[int]) -> Rotor:
+    """The rotor about a path's ends: the smaller side turns (on a tie, b's side)."""
+    a, b = path[0], path[-1]
+    inner = path[1:-1]
+    cut = nx.restricted_view(nxg, inner, [] if inner else [(a, b)])
+    side_a = nx.node_connected_component(cut, a) - {a}
+    side_b = nx.node_connected_component(cut, b) - {b}
+    if len(side_a) < len(side_b) or (len(side_a) == len(side_b) and a > b):
+        return Rotor(axis=(b, a), top=tuple(side_a))
+    return Rotor(axis=(a, b), top=tuple(side_b))
+
+
+def _linear_atoms(g: _StereoGraph) -> set[int]:
+    """The atoms with two neighbours that are sp, on both sides of a reaction graph.
+
+    A reaction graph's transferred atoms (exactly one breaking and one forming bond)
+    are linear too.
+    """
+    nxg = _nx(g)
+    two = {i for i in nxg if nxg.degree(i) == 2}  # noqa: PLR2004
+    if isinstance(g, StereoMolGraph):
+        return two & _sp_atoms(g)
+    sides = _sp_atoms(reactants(g)) & _sp_atoms(products(g))
+    transferred = {
+        i
+        for i in two
+        if {nxg.edges[i, j]["change"] for j in nxg[i]} == {"breaking", "forming"}
+    }
+    return (two & sides) | transferred
+
+
+def _sp_atoms(gra: StereoMolGraph) -> set[int]:
+    """The atoms with a triple bond or two double bonds in a Lewis structure."""
+    mol = _lewis(gra)
+    found: set[int] = set()
+    for atom in mol.GetAtoms():
+        orders = [b.GetBondTypeAsDouble() for b in atom.GetBonds()]
+        if 3 in orders or orders.count(2) >= 2:  # noqa: PLR2004
+            found.add(atom.GetIdx())
+    return found
+
+
+def _held_bonds(g: _StereoGraph) -> set[_Pair]:
+    """The sites of the bond LS, and of the changes with a bond LS in any slot."""
+    held = {_bond_site(ls) for ls in g.bond_stereo}
+    if isinstance(g, StereoReactionGraph):
+        held |= {
+            _bond_site(ls)
+            for c in g.stereo_changes
+            for ls in (c.reactant, c.product, c.ts)
+            if isinstance(ls, PlanarBond | AtropBond)
+        }
+    return held
+
+
+def _bond_site(ls: PlanarBond | AtropBond) -> _Pair:
+    site = _site(ls)
+    assert isinstance(site, tuple)  # noqa: S101 (a bond LS's site is its ends)
+    return site
+
+
+def _check_stereo_graph(g: object, name: str) -> None:
+    """Raise `TypeError` unless `g` is a stereo graph (P83)."""
+    if isinstance(g, StereoMolGraph | StereoReactionGraph):
+        return
+    hint = (
+        f"; give it its sites first, {name}(low_t(g))"
+        if isinstance(g, MolGraph | ReactionGraph)
+        else ""
+    )
+    msg = f"{name} takes a stereo graph, got {g!r}{hint}"
+    raise TypeError(msg)

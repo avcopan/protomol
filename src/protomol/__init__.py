@@ -14,7 +14,7 @@ from ._canon import (
 from ._ccv import ts_graphs
 from ._compare import deduplicate, isomorphism
 from ._display import display
-from ._flex import reacting_core, rings
+from ._flex import Rotor, reacting_core, rings, rotors
 from ._geometry import (
     GeometryMismatches,
     embed,
@@ -73,6 +73,7 @@ __all__ = [
     "Octahedral",
     "PlanarBond",
     "ReactionGraph",
+    "Rotor",
     "SquarePlanar",
     "Stereo",
     "StereoChange",
@@ -109,6 +110,7 @@ __all__ = [
     "remove_stereo",
     "reverse",
     "rings",
+    "rotors",
     "site",
     "stereo_at",
     "stereoisomers",

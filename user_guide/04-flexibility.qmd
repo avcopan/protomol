@@ -37,12 +37,15 @@ conformer, so each ring conformer is a CREST minimum of the same graph.
 
 ```
 
-::: {.callout-note}
-Planned: Phase 4, Step 4 (`rotors`).
-:::
+The torsions to sample are the rotors' axes. A bond with a bond LS is never one, and a
+linear chain gives one axis between its outer ends:
 
 ```python
-torsions = [rotor.axis for rotor in pm.rotors(smg)]   # never a bond with a bond LS
+>>> [rotor.axis for rotor in pm.rotors(pm.examples.species())]  # 2 CH3, OH, C1-C3
+[(1, 0), (1, 2), (1, 3), (4, 5)]
+>>> pm.rotors(pm.from_smiles("CC#CC"))     # 2-butyne: one torsion across C≡C
+[Rotor(axis=(0, 3), top=(7, 8, 9))]
+
 ```
 
 A conformer search can invert a centre or flip a bond, so each conformer is checked
@@ -60,13 +63,24 @@ of its mirror image stand in for CREST's conformers:
 
 ## Scans for the partition function
 
+A rotor's `top` is the smaller side, the atoms that turn (MESS's `Group`), and it hangs
+off `axis[1]`. MESS gets every rotor with `Symmetry 1` and its scan over 360°, with the
+total symmetry number below. At a TS the rotors are read on the condensed graph, and a
+transferred H counts as linear, so the abstraction TS has one torsion about C0···O2:
+
+```python
+>>> pm.rotors(pm.examples.abstraction_ts())
+[Rotor(axis=(0, 1), top=(6, 7, 8)), Rotor(axis=(0, 2), top=(9,))]
+>>> # for rotor in pm.rotors(smg):
+>>> #     scan_torsion(geo, axis=rotor.axis, moving=rotor.top)  # 360°, illustrative
+
+```
+
 ::: {.callout-note}
-Planned: Phase 4, Steps 4-6 (`rotors`, `umbrellas`, `symmetry_number`).
+Planned: Phase 4, Steps 5-6 (`umbrellas`, `symmetry_number`).
 :::
 
 ```python
-for rotor in pm.rotors(smg):             # Rotor(axis, top)
-    scan_torsion(geo, axis=rotor.axis, moving=rotor.top)        # 360°, illustrative
 for umb in pm.umbrellas(smg):            # Umbrella(center, neighbors): pyramidal N, CH3
     scan_umbrella(geo, umb.center, umb.neighbors)                # illustrative
 pm.symmetry_number(smg)                  # total |Aut|: 12 for CH4, 18 for ethane
