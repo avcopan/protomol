@@ -47,7 +47,6 @@ _CASES = [
 ]
 
 
-@pytest.mark.filterwarnings("ignore::UserWarning")  # deduplicate drops chain LS
 @pytest.mark.parametrize(("inchi", "sigma"), _CASES)
 def test_symmetry_number_benchmark(inchi: str, sigma: int) -> None:
     """|Aut| is the expected sigma, or the species has a flexible ring, refused."""

@@ -8,6 +8,7 @@ import pytest
 import protomol as pm
 
 from .test_canon import HARD_CASES, _but2ene_rotation_ts, _shuffled
+from .test_compare import CHAIN_CASES, chain_configurations
 
 # A union: reverse takes one (P76)
 type Graph = pm.AnyGraph
@@ -128,6 +129,22 @@ def test_is_chiral_planar_bond_and_undetermined() -> None:
     assert not pm.is_chiral(pm.from_smiles(r"C/C=C/C"))
     assert not pm.is_chiral(pm.from_smiles("CC(O)CC"))
     assert pm.is_chiral(pm.from_smiles("C[C@H](O)CC"))
+
+
+@pytest.mark.parametrize(("smiles", "two", "chiral"), CHAIN_CASES)
+def test_chain_ls_mirror_images(smiles: str, two: bool, chiral: bool) -> None:  # noqa: FBT001
+    """An achiral allene or cumulene is its own mirror image; a chiral one isn't (P92).
+
+    Each configuration, relabelled, gives one `is_chiral` and one canonical
+    enantiomer, shared by its mirror image.
+    """
+    del two
+    rng = random.Random(smiles)  # noqa: S311
+    for gra in chain_configurations(smiles):
+        expected = pm.canonical_json(pm.canonical_enantiomer(gra))
+        for g in (gra, _shuffled(gra, rng), pm.enantiomer(_shuffled(gra, rng))):
+            assert pm.is_chiral(g) is chiral
+            assert pm.canonical_json(pm.canonical_enantiomer(g)) == expected
 
 
 @pytest.mark.parametrize("name", HARD_CASES)

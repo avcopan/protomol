@@ -161,8 +161,19 @@ mirror image):
 
 ```
 
-The numbering doesn't see a chain LS (an allene or cumulene axis) yet, so for a graph
-with one the canonical form may depend on the input numbering.
+A chain LS (an allene or cumulene axis) counts too, so an achiral allene is its own
+mirror image and a chiral one isn't:
+
+```python
+>>> pm.is_chiral(pm.from_smiles("C=C=C")), pm.is_chiral(pm.from_smiles("C=C=CC"))
+(False, False)
+>>> axes = pm.stereoisomers(pm.from_smiles("CC=C=CC"))  # penta-2,3-diene
+>>> [pm.is_chiral(axis) for axis in axes]
+[True, True]
+>>> pm.canonical_json(pm.enantiomer(axes[0])) == pm.canonical_json(axes[1])
+True
+
+```
 
 ## Stereo sites: the low-T scheme
 

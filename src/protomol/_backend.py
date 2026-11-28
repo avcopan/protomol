@@ -11,7 +11,7 @@ warning. Where protomol fills the gap (P92), `chain_items` holds what was droppe
 """
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -76,6 +76,10 @@ _TO_SMG_LS: dict[type[_LS], Any] = {
 _FROM_SMG_LS: dict[Any, type[_LS]] = {
     getattr(smg_ls, cls.__name__): cls for cls in _LS_KINDS
 }
+
+
+# What `to_smg` drops: a chain LS, or a stereo change with one in a slot (P92)
+type ChainItem = PlanarBond | AtropBond | StereoChange
 
 
 def to_smg(gra: AnyGraph) -> Any:  # noqa: ANN401  (stereomolgraph is untyped here)
@@ -149,12 +153,16 @@ def canon_numbering(gra: AnyGraph) -> tuple[int, ...]:
     """A canonical atom order: canonical atom k is atom `order[k]` of `gra` (P22).
 
     The back-end's `canon_atom_num` on `to_smg(gra)`, as stereomolgraph gives it (P45).
-    A chain LS isn't seen by the numbering (`to_smg` drops it with a warning), so two
-    numberings of a graph with one may differ by a permutation that moves it.
+    A chain LS isn't seen by the numbering (`to_smg` drops it), so two numberings of a
+    graph with one may differ by an automorphism of the rest that moves it;
+    `canonical_form` breaks that tie (P92).
     """
     if not gra.symbols:
         return ()
-    numbers = canon_atom_num(to_smg(gra))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # to_smg drops the chain LS (P92)
+        smg = to_smg(gra)
+    numbers = canon_atom_num(smg)
     return tuple(sorted(numbers, key=numbers.__getitem__))
 
 
@@ -167,7 +175,7 @@ class Matchable:
     stereo: bool
     reaction: bool
     graph: AnyGraph  # for its chain LS, which `smg` doesn't hold (P92)
-    chains: frozenset[object]  # `chain_items(graph)`
+    chains: frozenset[ChainItem]  # `chain_items(graph)`
 
     @property
     def fingerprint(self) -> int:
@@ -223,6 +231,28 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
         return None
     if not len(first.colors):
         return ()
+    for atom_map in _maps(first, second):
+        if chain_items(first.graph, atom_map) == second.chains:
+            return atom_map
+    return None
+
+
+def automorphisms(gra: AnyGraph) -> Iterator[tuple[int, ...]]:
+    """The automorphisms of `gra` without its chain LS, as atom maps (`relabel`'s).
+
+    The back-end's VF2++ of the graph onto itself, comparing what `vf2pp` compares
+    except the chain LS, so `relabel(gra, m)` differs from `gra` at most in its chain
+    items.
+    """
+    match = matchable(gra)
+    if not len(match.colors):
+        yield ()
+        return
+    yield from _maps(match, match)
+
+
+def _maps(first: Matchable, second: Matchable) -> Iterator[tuple[int, ...]]:
+    """Every back-end isomorphism, as atom maps, the chain LS not compared."""
     for iso in vf2pp_all_isomorphisms(
         first.smg,
         second.smg,
@@ -232,15 +262,12 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
         subgraph=False,
     ):
         inverse = {b: a for a, b in iso.items()}
-        atom_map = tuple(inverse[k] for k in range(len(inverse)))
-        if chain_items(first.graph, atom_map) == second.chains:
-            return atom_map
-    return None
+        yield tuple(inverse[k] for k in range(len(inverse)))
 
 
 def chain_items(
     gra: AnyGraph, atom_map: Sequence[int] | None = None
-) -> frozenset[object]:
+) -> frozenset[ChainItem]:
     """What `to_smg` drops: the chain LS, and the stereo changes with one in a slot.
 
     With `atom_map`, those of `relabel(gra, atom_map)`, without relabelling the rest
@@ -252,7 +279,7 @@ def chain_items(
     if atom_map is not None:
         for k, i in enumerate(atom_map):
             new[i] = k
-    items: set[object] = {_relabel_ls(ls, new) for ls in gra.bond_stereo if ls.chain}
+    items: set[ChainItem] = {_relabel_ls(ls, new) for ls in gra.bond_stereo if ls.chain}
     if isinstance(gra, StereoReactionGraph):
         items.update(
             StereoChange(

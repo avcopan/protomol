@@ -198,7 +198,6 @@ def test_symmetry_number_high_t_nh3() -> None:
     assert pm.symmetry_number(pm.remove_stereo(pm.from_smiles("N"), 0)) == 6
 
 
-@pytest.mark.filterwarnings("ignore::UserWarning")  # deduplicate drops chain LS
 def test_symmetry_number_stereoisomers() -> None:
     """An undetermined LS raises; the meso form and the dl pair differ (P89)."""
     gra = pm.from_smiles("CC(O)C(O)C")
