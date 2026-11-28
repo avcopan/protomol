@@ -48,13 +48,13 @@ True
 ```
 
 Configurations that give the same graph are listed once: butane-2,3-diol has two centres
-but three stereoisomers, as (R,S) and (S,R) are one meso form. A `MolGraph` (no stereo)
-first gets its low-T sites:
+but three stereoisomers, as (R,S) and (S,R) are one meso form. `stereoisomers` takes a
+stereo graph: a `MolGraph` (no stereo) gets its sites from a scheme first, here `low_t`:
 
 ```python
 >>> len(pm.stereoisomers(pm.from_smiles("CC(O)C(O)C")))
 3
->>> len(pm.stereoisomers(pm.without_stereo(gra)))
+>>> len(pm.stereoisomers(pm.low_t(pm.without_stereo(gra))))
 2
 
 ```

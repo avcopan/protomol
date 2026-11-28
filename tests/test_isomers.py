@@ -65,10 +65,13 @@ def test_determined_ls_kept() -> None:
     assert all(pm.stereo_at(smg, 1) == fixed for smg in pm.stereoisomers(gra))
 
 
-def test_mol_graph_gets_low_t_sites() -> None:
-    """A `MolGraph` is expanded at its low-T sites, with its atom indices."""
+def test_plain_graph_rejected() -> None:
+    """A `MolGraph` gets its sites from a scheme first (P83), with its atom indices."""
     smg = pm.from_smiles("CC(O)CC")
-    isos = pm.stereoisomers(pm.without_stereo(smg))
+    gra = pm.without_stereo(smg)
+    with pytest.raises(TypeError, match=r"stereoisomers\(low_t\(g\)\)"):
+        pm.stereoisomers(gra)  # ty: ignore[no-matching-overload]
+    isos = pm.stereoisomers(pm.low_t(gra))
     assert isos == pm.stereoisomers(smg)
     assert [iso.atom_stereo[1].parity for iso in isos] == [1, -1]
 
@@ -83,5 +86,5 @@ def test_mirror_images() -> None:
 
 def test_not_a_graph_rejected() -> None:
     """Reaction graphs are tested with TS sites (tests/test_ts_sites.py)."""
-    with pytest.raises(TypeError, match="takes a graph"):
+    with pytest.raises(TypeError, match="takes a stereo graph"):
         pm.stereoisomers("CC")  # ty: ignore[no-matching-overload]

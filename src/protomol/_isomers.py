@@ -10,7 +10,6 @@ import itertools
 from typing import overload
 
 from ._compare import deduplicate
-from ._low_t import low_t
 from ._stereo import StereoChange, isomers
 from ._ts import _is_open_by_rule, _undetermined, _with_ts_slots
 from ._types import (
@@ -24,21 +23,19 @@ from ._types import (
 
 
 @overload
-def stereoisomers(g: MolGraph | StereoMolGraph) -> list[StereoMolGraph]: ...
+def stereoisomers(g: StereoMolGraph) -> list[StereoMolGraph]: ...
 @overload
+def stereoisomers(g: StereoReactionGraph) -> list[StereoReactionGraph]: ...
 def stereoisomers(
-    g: ReactionGraph | StereoReactionGraph,
-) -> list[StereoReactionGraph]: ...
-def stereoisomers(
-    g: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph,
+    g: StereoMolGraph | StereoReactionGraph,
 ) -> list[StereoMolGraph] | list[StereoReactionGraph]:
-    """The distinct determined stereoisomers of a graph, mirror images too.
+    """The distinct determined stereoisomers of a stereo graph, mirror images too.
 
-    A `MolGraph` or `ReactionGraph` first gets the low-T scheme's sites (`low_t`,
-    which also sets a reaction graph's `ts` slots); a stereo graph is expanded at the
-    LS it has. Each undetermined LS takes every configuration, the determined ones are
-    kept, and graphs equal up to atom numbering are given once, the first in the order
-    of `isomers` (parity 1 first, the lowest site varying slowest). Atom indices are
+    The graph is expanded at the LS it has: only readers and schemes assign LS (P83),
+    so a `MolGraph` or `ReactionGraph` gets its sites first, `stereoisomers(low_t(g))`.
+    Each undetermined LS takes every configuration, the determined ones are kept, and
+    graphs equal up to atom numbering are given once, the first in the order of
+    `isomers` (parity 1 first, the lowest site varying slowest). Atom indices are
     those of `g`. A determined graph gives itself.
 
     On a reaction graph each change's side slots are expanded, then its `ts` slot is
@@ -55,18 +52,20 @@ def stereoisomers(
     3
 
     Raises:
-        TypeError: If `g` is not a graph.
-        GraphError: If `g` is a `MolGraph` or `ReactionGraph` with no Lewis
-            structure.
+        TypeError: If `g` is not a `StereoMolGraph` or `StereoReactionGraph`.
     """
-    if isinstance(g, MolGraph | StereoMolGraph):
-        smg = low_t(g) if isinstance(g, MolGraph) else g
-        combos = itertools.product(*(isomers(ls) for ls in _open(smg)))
-        return deduplicate(with_stereo(smg, *combo) for combo in combos)
-    if not isinstance(g, ReactionGraph | StereoReactionGraph):
-        msg = f"stereoisomers takes a graph, got {g!r}"
+    if isinstance(g, StereoMolGraph):
+        combos = itertools.product(*(isomers(ls) for ls in _open(g)))
+        return deduplicate(with_stereo(g, *combo) for combo in combos)
+    if not isinstance(g, StereoReactionGraph):
+        hint = (
+            "; give it its sites first, stereoisomers(low_t(g))"
+            if isinstance(g, MolGraph | ReactionGraph)
+            else ""
+        )
+        msg = f"stereoisomers takes a stereo graph, got {g!r}{hint}"
         raise TypeError(msg)
-    srg = low_t(g) if isinstance(g, ReactionGraph) else g
+    srg = g
     sides = [_side_configurations(c) for c in srg.stereo_changes]
     unchanged = itertools.product(*(isomers(ls) for ls in _open(srg)))
     found: list[StereoReactionGraph] = []

@@ -25,12 +25,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   slots are set as `reaction_graph` sets them. Every atom, H included, must be mapped, and both
   sides must have the same map numbers; the default spin is the lower of the two
   sides' radical counts.
-- `stereoisomers(g)` for `MolGraph` and `StereoMolGraph` (P65): the distinct
+- `stereoisomers(g)` for `StereoMolGraph` (P65): the distinct
   determined stereoisomers, both mirror images kept, with `g`'s atom indices. Every
   undetermined LS takes each configuration, determined ones are kept, and the results
-  are deduplicated up to atom numbering; a `MolGraph` first gets its low-T sites. Gives
-  StereoMolGraph SI-001's 10 stereoisomers. An allene's two collapse to one, as the
-  back-end drops chain LS (P45). On a `ReactionGraph` (after `low_t`) or a
+  are deduplicated up to atom numbering. It takes stereo graphs only (P83): a
+  `MolGraph` or `ReactionGraph` raises `TypeError`, and gets its sites first with
+  `stereoisomers(low_t(g))`. Gives StereoMolGraph SI-001's 10 stereoisomers. An
+  allene's two collapse to one, as the back-end drops chain LS (P45). On a
   `StereoReactionGraph` (P74), each change's side slots are expanded and its `ts` slot
   follows by the TS-slot rules, so the results are the channels: a rotation's two
   twisted TSs, an open SN2 centre's backside and frontside TSs and their mirror

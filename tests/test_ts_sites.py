@@ -209,7 +209,7 @@ def test_constructor_does_not_infer() -> None:
 def test_stereoisomers_bifurcation() -> None:
     """2: two channels (one per product), one transition_state (P74)."""
     (srg,) = _channels("CC#CF.[OH]", "CC(O)=[C]F")  # the product left open
-    for g in (srg, pm.without_stereo(srg)):
+    for g in (srg, pm.low_t(pm.without_stereo(srg))):
         channels = pm.stereoisomers(g)
         assert len(channels) == 2
         assert {_product(c, (1, 2)).parity for c in channels} == {0}
@@ -236,7 +236,7 @@ def test_stereoisomers_sn2() -> None:
     isos = pm.stereoisomers(srg)
     kinds = sorted(_ts(g, 1).kind for g in isos)
     assert kinds == ["Tetrahedral"] * 2 + ["TrigonalBipyramidal"] * 2
-    assert pm.stereoisomers(pm.without_stereo(srg)) == isos
+    assert pm.stereoisomers(pm.low_t(pm.without_stereo(srg))) == isos
 
 
 def test_stereoisomers_ts_only_site() -> None:
