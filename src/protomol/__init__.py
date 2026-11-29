@@ -3,11 +3,33 @@
 __version__ = "0.0.3"
 
 from . import examples
-from ._canon import canonical_direction, canonical_form, canonical_json
+from ._canon import (
+    canonical_direction,
+    canonical_enantiomer,
+    canonical_form,
+    canonical_json,
+    enantiomer,
+    is_chiral,
+)
 from ._ccv import ts_graphs
 from ._compare import deduplicate, isomorphism
 from ._display import display
-from ._geometry import embed, from_geometry
+from ._flex import (
+    Rotor,
+    Umbrella,
+    reacting_core,
+    rings,
+    rotors,
+    symmetry_number,
+    umbrellas,
+)
+from ._geometry import (
+    GeometryMismatches,
+    embed,
+    from_geometry,
+    geometry_mismatches,
+)
+from ._isomers import stereoisomers, transition_state
 from ._json import from_json, to_json
 from ._low_t import low_t
 from ._reaction import (
@@ -18,7 +40,7 @@ from ._reaction import (
     reverse,
     without_stereo,
 )
-from ._smiles import from_smiles
+from ._smiles import from_reaction_smiles, from_smiles
 from ._stereo import (
     AtomStereo,
     AtropBond,
@@ -53,11 +75,13 @@ __all__ = [
     "AtomStereo",
     "AtropBond",
     "BondStereo",
+    "GeometryMismatches",
     "GraphError",
     "MolGraph",
     "Octahedral",
     "PlanarBond",
     "ReactionGraph",
+    "Rotor",
     "SquarePlanar",
     "Stereo",
     "StereoChange",
@@ -65,17 +89,23 @@ __all__ = [
     "StereoReactionGraph",
     "Tetrahedral",
     "TrigonalBipyramidal",
+    "Umbrella",
     "canonical_direction",
+    "canonical_enantiomer",
     "canonical_form",
     "canonical_json",
     "deduplicate",
     "display",
     "embed",
+    "enantiomer",
     "examples",
     "from_geometry",
     "from_json",
+    "from_reaction_smiles",
     "from_smiles",
+    "geometry_mismatches",
     "invert",
+    "is_chiral",
     "is_determined",
     "isomers",
     "isomorphism",
@@ -83,14 +113,21 @@ __all__ = [
     "neighbors",
     "products",
     "reactants",
+    "reacting_core",
     "reaction_graph",
     "relabel",
     "remove_stereo",
     "reverse",
+    "rings",
+    "rotors",
     "site",
     "stereo_at",
+    "stereoisomers",
+    "symmetry_number",
     "to_json",
+    "transition_state",
     "ts_graphs",
+    "umbrellas",
     "with_stereo",
     "without_stereo",
 ]

@@ -6,13 +6,16 @@ map 1:1 by name. A change's slots map to stereomolgraph's `Change`: `reactant` t
 `BROKEN`, `product` to `FORMED` and `ts` to `FLEETING`.
 
 stereomolgraph can't hold a chain LS (a cumulated chain), so `to_smg` drops one with a
-warning.
+warning. Where protomol fills the gap (P92), `chain_items` holds what was dropped:
+`vf2pp` keeps only the maps that carry it onto the other graph's.
 """
 
 import warnings
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ._reaction import _relabel_ls, _relabel_slot
 from ._stereo import (
     AtropBond,
     Octahedral,
@@ -73,6 +76,10 @@ _TO_SMG_LS: dict[type[_LS], Any] = {
 _FROM_SMG_LS: dict[Any, type[_LS]] = {
     getattr(smg_ls, cls.__name__): cls for cls in _LS_KINDS
 }
+
+
+# What `to_smg` drops: a chain LS, or a stereo change with one in a slot (P92)
+type ChainItem = PlanarBond | AtropBond | StereoChange
 
 
 def to_smg(gra: AnyGraph) -> Any:  # noqa: ANN401  (stereomolgraph is untyped here)
@@ -146,12 +153,16 @@ def canon_numbering(gra: AnyGraph) -> tuple[int, ...]:
     """A canonical atom order: canonical atom k is atom `order[k]` of `gra` (P22).
 
     The back-end's `canon_atom_num` on `to_smg(gra)`, as stereomolgraph gives it (P45).
-    A chain LS isn't seen by the numbering (`to_smg` drops it with a warning), so two
-    numberings of a graph with one may differ by a permutation that moves it.
+    A chain LS isn't seen by the numbering (`to_smg` drops it), so two numberings of a
+    graph with one may differ by an automorphism of the rest that moves it;
+    `canonical_form` breaks that tie (P92).
     """
     if not gra.symbols:
         return ()
-    numbers = canon_atom_num(to_smg(gra))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # to_smg drops the chain LS (P92)
+        smg = to_smg(gra)
+    numbers = canon_atom_num(smg)
     return tuple(sorted(numbers, key=numbers.__getitem__))
 
 
@@ -163,6 +174,8 @@ class Matchable:
     colors: Any  # the back-end's colour array (one int per atom)
     stereo: bool
     reaction: bool
+    graph: AnyGraph  # for its chain LS, which `smg` doesn't hold (P92)
+    chains: frozenset[ChainItem]  # `chain_items(graph)`
 
     @property
     def fingerprint(self) -> int:
@@ -179,7 +192,9 @@ def matchable(gra: AnyGraph) -> Matchable:
     """`gra` prepared for `vf2pp`, with the labels the back-end's `__eq__` uses."""
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     stereo = isinstance(gra, StereoMolGraph | StereoReactionGraph)
-    smg = to_smg(gra)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # to_smg drops the chain LS, kept in `chains`
+        smg = to_smg(gra)
     if not gra.symbols:
         colors: Any = ()
     else:
@@ -191,7 +206,14 @@ def matchable(gra: AnyGraph) -> Matchable:
         }[reaction, stereo]
         labels = ("atom_type", "reaction") if reaction else ("atom_type",)
         colors = refine(smg, atom_labels=label_hash(smg, atom_labels=labels))
-    return Matchable(smg=smg, colors=colors, stereo=stereo, reaction=reaction)
+    return Matchable(
+        smg=smg,
+        colors=colors,
+        stereo=stereo,
+        reaction=reaction,
+        graph=gra,
+        chains=chain_items(gra),
+    )
 
 
 def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
@@ -199,12 +221,38 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
 
     The back-end's `vf2pp_all_isomorphisms`, comparing the LS (stereo types) and the
     stereo changes (`StereoReactionGraph`), as the back-end's `__eq__` does. Breaking
-    and forming bonds take part through the colours.
+    and forming bonds take part through the colours. The back-end doesn't see a chain
+    LS, so a map is kept only if it also carries `first`'s chain items onto
+    `second`'s (P92).
     """
     if len(first.colors) != len(second.colors):
         return None
+    if len(first.chains) != len(second.chains):
+        return None
     if not len(first.colors):
         return ()
+    for atom_map in _maps(first, second):
+        if chain_items(first.graph, atom_map) == second.chains:
+            return atom_map
+    return None
+
+
+def automorphisms(gra: AnyGraph) -> Iterator[tuple[int, ...]]:
+    """The automorphisms of `gra` without its chain LS, as atom maps (`relabel`'s).
+
+    The back-end's VF2++ of the graph onto itself, comparing what `vf2pp` compares
+    except the chain LS, so `relabel(gra, m)` differs from `gra` at most in its chain
+    items.
+    """
+    match = matchable(gra)
+    if not len(match.colors):
+        yield ()
+        return
+    yield from _maps(match, match)
+
+
+def _maps(first: Matchable, second: Matchable) -> Iterator[tuple[int, ...]]:
+    """Every back-end isomorphism, as atom maps, the chain LS not compared."""
     for iso in vf2pp_all_isomorphisms(
         first.smg,
         second.smg,
@@ -214,8 +262,39 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
         subgraph=False,
     ):
         inverse = {b: a for a, b in iso.items()}
-        return tuple(inverse[k] for k in range(len(inverse)))
-    return None
+        yield tuple(inverse[k] for k in range(len(inverse)))
+
+
+def chain_items(
+    gra: AnyGraph, atom_map: Sequence[int] | None = None
+) -> frozenset[ChainItem]:
+    """What `to_smg` drops: the chain LS, and the stereo changes with one in a slot.
+
+    With `atom_map`, those of `relabel(gra, atom_map)`, without relabelling the rest
+    of the graph. Empty for a graph without stereo fields.
+    """
+    if not isinstance(gra, StereoMolGraph | StereoReactionGraph):
+        return frozenset()
+    new = list(range(len(gra.symbols)))
+    if atom_map is not None:
+        for k, i in enumerate(atom_map):
+            new[i] = k
+    items: set[ChainItem] = {_relabel_ls(ls, new) for ls in gra.bond_stereo if ls.chain}
+    if isinstance(gra, StereoReactionGraph):
+        items.update(
+            StereoChange(
+                reactant=_relabel_slot(c.reactant, new),
+                product=_relabel_slot(c.product, new),
+                ts=_relabel_slot(c.ts, new),
+            )
+            for c in gra.stereo_changes
+            if any(_is_chain_ls(s) for s in (c.reactant, c.product, c.ts))
+        )
+    return frozenset(items)
+
+
+def _is_chain_ls(ls: object) -> bool:
+    return isinstance(ls, PlanarBond | AtropBond) and bool(ls.chain)
 
 
 def _add_bonds(smg: Any, gra: AnyGraph) -> None:  # noqa: ANN401

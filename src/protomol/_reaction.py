@@ -10,6 +10,7 @@ from typing import Any, overload
 from ._stereo import AtropBond, PlanarBond, StereoChange
 from ._types import (
     _LS,
+    AnyGraph,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -37,8 +38,8 @@ def reaction_graph(
 
     Bonds only in the reactant are breaking, and bonds only in the product are forming.
     Equal LS stay unchanged (`atom_stereo`, `bond_stereo`); others become a
-    `StereoChange(reactant=, product=)` in `stereo_changes`, with the TS slot empty
-    (fleeting stereo comes in Phase 5).
+    `StereoChange(reactant=, product=, ts=)` in `stereo_changes`, with its `ts` slot
+    empty: the TS-slot rules are the scheme's (P84), so `low_t` sets them.
 
     >>> r = MolGraph(symbols=["H", "H", "H"], bonds=[(0, 1)])
     >>> p = MolGraph(symbols=["H", "H", "H"], bonds=[(1, 2)])
@@ -136,7 +137,15 @@ def products(
     return _side(gra, "product")
 
 
-def reverse[R: (ReactionGraph, StereoReactionGraph)](gra: R) -> R:
+@overload
+def reverse[R: (ReactionGraph, StereoReactionGraph)](gra: R) -> R: ...
+@overload
+def reverse(
+    gra: ReactionGraph | StereoReactionGraph,
+) -> ReactionGraph | StereoReactionGraph: ...
+def reverse(
+    gra: ReactionGraph | StereoReactionGraph,
+) -> ReactionGraph | StereoReactionGraph:
     """The reverse reaction: breaking and forming swap, and so do the change slots.
 
     The TS slot of each change stays as it is.
@@ -158,9 +167,14 @@ def reverse[R: (ReactionGraph, StereoReactionGraph)](gra: R) -> R:
     return type(gra)(**data)
 
 
+# The `AnyGraph` overload accepts a union, which the type variable rejects (P59).
+@overload
 def relabel[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)](
     gra: G, atom_map: Sequence[int]
-) -> G:
+) -> G: ...
+@overload
+def relabel(gra: AnyGraph, atom_map: Sequence[int]) -> AnyGraph: ...
+def relabel(gra: AnyGraph, atom_map: Sequence[int]) -> AnyGraph:
     """The graph with atom k of the result = atom `atom_map[k]` of `gra`.
 
     Same direction as AutoStorage's link `atom_map` (P22), whose `atom_map[k]` is the

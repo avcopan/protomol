@@ -1,8 +1,10 @@
 """Graph comparison up to atom numbering: `isomorphism` and `deduplicate` (P48).
 
 Both run the back-end's VF2++ (`vf2pp_all_isomorphisms`), which compares the atoms,
-the bonds, the breaking and forming bonds, the LS and the stereo changes. `charge` and
-`spin` must be equal. `==` stays labelled equality (P21, P34).
+the bonds, the breaking and forming bonds, the LS and the stereo changes. The back-end
+can't hold a chain LS (an allene or cumulene axis), so a map is kept only if it also
+carries each chain LS onto the other graph's (P92). `charge` and `spin` must be equal.
+`==` stays labelled equality (P21, P34).
 """
 
 from collections import defaultdict

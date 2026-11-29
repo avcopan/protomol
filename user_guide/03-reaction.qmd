@@ -45,7 +45,10 @@ SN2 at a stereocentre, I⁻ + CHFClBr → CHFClI + Br⁻ (atoms: C0, F1, Cl2, Br
 The centre's LS changes, so it is a `StereoChange`. Backside attack inverts the centre: I5
 takes the place of Br3 with the opposite parity. At the TS the centre is five-coordinate,
 a `TrigonalBipyramidal` with I5 and Br3 axial. Its configuration follows from the
-reactant's; this graph leaves it undetermined, and `ts_graphs` (Phase 5) will fill it in.
+reactant's. A constructor takes the slots as given, so this hand-built graph leaves it
+undetermined. The TS-slot rules are the low-T scheme's: `low_t` sets the slot, and so does
+the reader `from_reaction_smiles`, while `reaction_graph` and `ts_graphs`, which build a
+reaction graph from its sides, leave it empty.
 
 ```python
 >>> rct = pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
@@ -62,8 +65,20 @@ reactant's; this graph leaves it undetermined, and `ts_graphs` (Phase 5) will fi
 >>> change = pm.stereo_at(ts, 0)
 >>> change.reactant == rct, change.product == prd, change.ts.kind
 (True, True, 'TrigonalBipyramidal')
+>>> pm.stereo_at(pm.reaction_graph(pm.reactants(ts), pm.products(ts)), 0).ts is None
+True
+>>> pm.stereo_at(pm.low_t(ts), 0).ts
+TrigonalBipyramidal(kind='TrigonalBipyramidal', atoms=(0, 3, 5, 1, 2, 4), parity=1)
 
 ```
+
+Each change at a TS site, an LS with an atom in a breaking or forming bond (or, with no
+bond change, at the changing site), gets its `ts` slot by rule from the two sides: an LS
+on one side only carries over (an abstraction centre is still pyramidal at the TS, an
+attacked face is fixed by the attack), inversion at a centre gives the backside
+`TrigonalBipyramidal` and retention a `Tetrahedral` with `None` where the leaving and
+attacking atoms meet, a lone-pair inversion is planar (`None`). The rules give the same
+slot in either direction.
 
 A stereo change needs no bond change. In the but-2-en-1-yl radical, CH2•–CH=CH–CH3
 (atoms: C0–C3, H4–H10), resonance gives C1=C2 its double-bond character. Rotating
@@ -107,13 +122,37 @@ two channels, with the axis determined:
 
 ```
 
-::: {.callout-note}
-Planned: Phase 5 (`ts_graphs` with fleeting stereo).
-:::
+`ts_graphs` gives the channel with its `ts` slot empty; `low_t` sets it to the twist,
+undetermined, and `stereoisomers` gives both twisted TSs:
 
 ```python
-channels = pm.ts_graphs(z_radical, e_radical)   # the two mirror-image rotation TSs
-[pm.stereo_at(ts, (1, 2)).ts.parity for ts in channels]   # [-1, 1]
+>>> (rotation,) = pm.ts_graphs(pm.from_smiles(r"[CH2]/C=C\C"), pm.from_smiles(r"[CH2]/C=C/C"))
+>>> pm.stereo_at(rotation, (1, 2)).ts is None
+True
+>>> twists = pm.stereoisomers(pm.low_t(rotation))
+>>> sorted(pm.stereo_at(ts, (1, 2)).ts.parity for ts in twists)
+[-1, 1]
+>>> any(pm.isomorphism(channel, ts) is not None for ts in twists)
+True
+
+```
+
+## Bifurcations
+
+When OH adds to 1-fluoropropyne, the alkenyl radical's (Z) or (E) configuration is set
+after the TS: one TS leads to both products. The `ts` slot stays undetermined, and each
+product configuration is its own channel. `transition_state` drops what the TS doesn't
+fix, so both channels give one TS:
+
+```python
+>>> alkyne = pm.from_smiles("CC#CF.[OH]")
+>>> (either,) = pm.ts_graphs(alkyne, pm.from_smiles("CC(O)=[C]F"))
+>>> first, second = pm.stereoisomers(pm.low_t(either))   # one per product configuration
+>>> pm.stereo_at(first, (1, 2)).ts.parity is None
+True
+>>> first == second, pm.transition_state(first) == pm.transition_state(second)
+(False, True)
+
 ```
 
 ## The two sides, and the IRC end points
@@ -133,18 +172,43 @@ True
 
 ```
 
+The sides index the IRC end points too, so `geometry_mismatches` checks each end point
+against the side it should be: the bonds, perceived from covalent radii, and the parity
+of every LS. Here an embedding of each side stands in for the IRC's end points:
+
+```python
+>>> fwd, bwd = pm.embed(prd), pm.embed(rct)   # stand in for the IRC's end points
+>>> pm.geometry_mismatches(prd, fwd)
+GeometryMismatches(missing_bonds=(), extra_bonds=(), reacting_bonds=(), stereo=())
+>>> pm.geometry_mismatches(prd, bwd).stereo   # the wrong end: (Z) at C1=C2
+((1, 2),)
+
+```
+
+The TS graph itself is checked against a TS geometry: the bonds that neither break nor
+form, the breaking and forming bonds, which must be partial (`reacting_bonds`), the LS
+that don't change, and each determined `ts` slot. A planar end point contradicts neither
+twist, but a twisted geometry agrees with only one of the two mirror-image TSs:
+
+```python
+>>> import autogeom
+>>> twisted = autogeom.twist(bwd, (1, 2), 90, degrees=True)
+>>> plus = pm.examples.stereoisomerization_ts()     # AtropBond parity 1
+>>> twist = pm.stereo_at(plus, (1, 2)).ts
+>>> minus = pm.with_stereo(plus, pm.StereoChange(reactant=z, product=e, ts=pm.invert(twist)))
+>>> [pm.geometry_mismatches(g, bwd).stereo for g in (plus, minus)]
+[(), ()]
+>>> sorted(pm.geometry_mismatches(g, twisted).stereo for g in (plus, minus))
+[(), ((1, 2),)]
+
+```
+
 ::: {.callout-note}
-Planned: Phase 4 (`reacting_core`) and Phase 5 (`transition_state`, `inverted_stereo`,
-end-point atom maps).
+Planned: Phase 4 (`reacting_core`).
 :::
 
 ```python
 core = pm.reacting_core(ts)     # atoms CREST freezes in a TS conformer search
-
-# IRC: perceive each end point and check it against the expected side (illustrative)
-fwd, bwd = run_irc(ts_geo)                                     # ae, illustrative
-ok = pm.without_stereo(pm.from_geometry(fwd)) == pm.without_stereo(prd)  # same bonds
-ok = ok and pm.stereo_matches(prd, fwd)                                  # same stereo
 ```
 
 Each side may hold several molecules. Splitting a side into its molecules, each with its

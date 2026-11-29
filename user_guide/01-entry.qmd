@@ -29,26 +29,33 @@ True
 
 ```
 
-::: {.callout-note}
-Planned: Phase 5 (`stereoisomers`).
-:::
+`stereoisomers` expands every undetermined LS into the distinct, determined graphs, with
+the atom indices of `gra`; both mirror images are kept:
 
 ```python
-for smg in pm.stereoisomers(gra):      # (R) and (S), as two determined graphs
-    run_species_workflow(smg)          # ae, illustrative
-```
-
-Until then, the same enumeration by hand, for the one undetermined centre:
-
-```python
->>> ls = pm.stereo_at(gra, 1)
->>> isomers = [pm.with_stereo(gra, ls_) for ls_ in pm.isomers(ls)]
+>>> isomers = pm.stereoisomers(gra)    # (R) and (S), as two determined graphs
 >>> [pm.is_determined(smg) for smg in isomers]
 [True, True]
 >>> [pm.stereo_at(smg, 1).parity for smg in isomers]
 [1, -1]
->>> isomers[0] == isomers[1]
-False
+>>> mirror = pm.enantiomer(isomers[0])  # the same graph as isomers[1], up to numbering
+>>> pm.canonical_json(mirror) == pm.canonical_json(isomers[1])
+True
+>>> # one workflow each:
+>>> # for smg in isomers:
+>>> #     run_species_workflow(smg)    # ae, illustrative
+
+```
+
+Configurations that give the same graph are listed once: butane-2,3-diol has two centres
+but three stereoisomers, as (R,S) and (S,R) are one meso form. `stereoisomers` takes a
+stereo graph: a `MolGraph` (no stereo) gets its sites from a scheme first, here `low_t`:
+
+```python
+>>> len(pm.stereoisomers(pm.from_smiles("CC(O)C(O)C")))
+3
+>>> len(pm.stereoisomers(pm.low_t(pm.without_stereo(gra))))
+2
 
 ```
 
@@ -81,7 +88,7 @@ over through the channel's atom mapping:
 (((0, 3),), ((2, 3),))
 >>> pm.reactants(ts) == rct
 True
->>> ts == pm.examples.abstraction_ts()  # the test graph in protomol.examples
+>>> pm.low_t(ts) == pm.examples.abstraction_ts()  # the test graph, with its ts slots
 True
 >>> # the breaking C0-H3 in red, the forming O2-H3 in blue
 >>> pm.display(ts, atom_indices=True)  # doctest: +SKIP
@@ -98,22 +105,44 @@ the reactant's spin for the singlet channel:
 
 ```
 
-::: {.callout-note}
-Planned: Phase 5 (stereo expansion of the TS, fleeting stereo).
-:::
+A channel whose sides leave some stereo open stands for several TSs. `stereoisomers`
+lists them: each undetermined LS on either side takes every configuration, and each
+change's `ts` slot follows by the TS-slot rules. SN2 at an open centre gives backside
+attack (the `TrigonalBipyramidal` TS, inversion) and frontside attack (retention), each
+with its mirror image:
+
+```python
+>>> (srg,) = pm.ts_graphs(pm.from_smiles("FC(Cl)Br.[I-]"), pm.from_smiles("FC(Cl)I.[Br-]"))
+>>> sorted(pm.stereo_at(ts, 1).ts.kind for ts in pm.stereoisomers(srg))
+['Tetrahedral', 'Tetrahedral', 'TrigonalBipyramidal', 'TrigonalBipyramidal']
+
+```
 
 ```python
 for srg in pm.ts_graphs(rct, prd):
-    for ts in pm.stereoisomers(srg):   # TS stereoisomers, fleeting stereo
+    for ts in pm.stereoisomers(pm.low_t(srg)):   # the TS stereoisomers (P84)
         run_ts_workflow(ts)            # ae, illustrative
 ```
 
 ## Atom-mapped reaction SMILES (the INCITE import)
 
-::: {.callout-note}
-Planned: Phase 2 (pm P29). Its name and atom order follow stereomol (D1).
-:::
+`from_reaction_smiles` reads an atom-mapped reaction SMILES. Atom k is the atom with the
+k-th smallest map number, and every atom, H included, must be written and mapped, on both
+sides. Each side is perceived as `from_smiles` does, and, as a reader, it sets the `ts`
+slots by the TS-slot rules, as `low_t` does:
 
 ```python
-rxn = pm.from_reaction_smiles("[CH3:1][H:2].[OH:3]>>[CH3:1].[H:2][OH:3]")  # PROPOSED: name
+>>> rxn = pm.from_reaction_smiles(
+...     "[C:1]([C:2]([H:7])([H:8])[H:9])([H:4])([H:5])[H:6].[O:3][H:10]"
+...     ">>[C:1]([C:2]([H:7])([H:8])[H:9])([H:5])[H:6].[H:4][O:3][H:10]"
+... )
+>>> rxn.breaking, rxn.forming
+(((0, 3),), ((2, 3),))
+>>> rxn == pm.examples.abstraction_ts()  # the same channel as `ts_graphs` gave above
+True
+>>> pm.from_reaction_smiles("[CH3:1][H:2].[OH:3]>>[CH3:1].[H:2][OH:3]")
+Traceback (most recent call last):
+...
+protomol._types.GraphError: '[CH3:1][H:2].[OH:3]' has implicit H; write and map every H as an atom
+
 ```

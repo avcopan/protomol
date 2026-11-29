@@ -18,6 +18,30 @@ def _shuffled(gra: Graph, seed: int = 0) -> Graph:
     return pm.relabel(gra, atom_map)
 
 
+# Graphs with a cumulated chain (P92): SMILES, whether the chain LS's two
+# configurations are two graphs, and whether they are chiral.
+CHAIN_CASES = [
+    ("C=C=C", False, False),  # allene
+    ("C=C=CC", False, False),  # buta-1,2-diene
+    ("CC=C=CC", True, True),  # penta-2,3-diene: enantiomers
+    ("CC(C)=C=CC", False, False),  # 2-methylpenta-2,3-diene
+    ("CC(C)=C=C(C)C", False, False),  # tetramethylallene
+    ("C=C=C=C=C", False, False),  # pentatetraene
+    ("C=C=C=C", False, False),  # butatriene
+    ("CC=C=C=CC", True, False),  # hexa-2,3,4-triene: cis and trans
+    ("CC(C)=C=C=CC", False, False),  # 2-methylhexa-2,3,4-triene
+    ("C[C@H](O)C=C=CC", True, True),  # a centre and an axis: diastereomers
+]
+
+
+def chain_configurations(smiles: str) -> tuple[Graph, Graph]:
+    """The graph with its chain LS in each of its two configurations."""
+    gra = pm.from_smiles(smiles)
+    (chain,) = (ls for ls in gra.bond_stereo if ls.chain)
+    first, second = (pm.with_stereo(gra, iso) for iso in pm.isomers(chain))
+    return first, second
+
+
 def _mirror_ts() -> pm.StereoReactionGraph:
     """The example stereoisomerization TS with its twist inverted (its mirror image)."""
     ts = pm.examples.stereoisomerization_ts()
@@ -141,6 +165,25 @@ def test_deduplicate_keeps_enantiomers_apart() -> None:
     """Enantiomers are two classes."""
     r, s = DIFFERENT["StereoMolGraph enantiomers"]
     assert pm.deduplicate([r, s, _shuffled(r), _shuffled(s)]) == [r, s]
+
+
+@pytest.mark.parametrize(("smiles", "two", "chiral"), CHAIN_CASES)
+def test_isomorphism_sees_the_chain_ls(smiles: str, two: bool, chiral: bool) -> None:  # noqa: FBT001
+    """A map exists only between the same configuration, and relabels exactly (P92)."""
+    del chiral
+    first, second = chain_configurations(smiles)
+    for gra in (first, _shuffled(first, 1), _shuffled(first, 2)):
+        m = pm.isomorphism(gra, first)
+        assert m is not None
+        assert pm.relabel(gra, m) == first
+    m = pm.isomorphism(first, _shuffled(second))
+    if two:
+        assert m is None
+    else:
+        assert m is not None
+        assert pm.relabel(first, m) == _shuffled(second)
+    kept = pm.deduplicate([first, _shuffled(second), _shuffled(first, 3), second])
+    assert len(kept) == (2 if two else 1)
 
 
 def test_deduplicate_of_nothing_is_empty() -> None:

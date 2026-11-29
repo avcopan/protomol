@@ -80,8 +80,11 @@ root_package = "protomol"
 name = "Module Layering"
 type = "layers"
 layers = [
+    "protomol._display",
+    "protomol._isomers | protomol._flex",
     "protomol._geometry | protomol._low_t",
-    "protomol._smiles | protomol._display | protomol._canon | protomol._compare",
+    "protomol._smiles | protomol._canon | protomol._compare",
+    "protomol._ts",
     "protomol._backend | protomol._json | protomol._lewis",
     "protomol._types",
     "protomol._stereo",
@@ -101,6 +104,7 @@ addopts = [
     "--cov-report=html",
 ]
 doctest_optionflags = "NORMALIZE_WHITESPACE"
+markers = ["slow: the symmetry-number benchmark sets (about 20 s)"]
 
 # Pytest-cov configurations
 [tool.coverage.run]

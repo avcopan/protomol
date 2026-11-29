@@ -383,8 +383,6 @@ def test_low_t_reaction_drops_a_slot() -> None:
     assert pm.low_t(rxn) == pm.low_t(pm.without_stereo(rxn))
 
 
-# canonical_json ignores a chain LS (P45), with a warning
-@pytest.mark.filterwarnings("ignore:stereomolgraph can't hold a chain LS")
 @pytest.mark.parametrize("case", _params(CASES, {}))
 def test_parities_from_geometry(case: Case) -> None:
     """A plain graph's `low_t` sites, filled from a geometry, give `from_geometry`'s."""

@@ -103,11 +103,19 @@ def test_ts_graphs_with_stereo_splits_diastereotopic_atoms() -> None:
 
 
 def test_ts_graphs_with_stereo_keeps_a_rotation() -> None:
-    """(Z) → (E): no bond changes, one channel with the one PlanarBond change."""
+    """(Z) → (E): no bond changes, the one PlanarBond change, twisted either way.
+
+    One channel: its two mirror-image twisted TSs (P39, P70) are
+    `stereoisomers(low_t(ch))` (P84).
+    """
     rct_gra, prd_gra = _sides(r"[CH2]/C=C\C", r"[CH2]/C=C/C")
-    (ts,) = pm.ts_graphs(rct_gra, prd_gra)
-    assert (ts.breaking, ts.forming) == ((), ())
-    assert [_site(change) for change in ts.stereo_changes] == [(1, 2)]
+    (channel,) = pm.ts_graphs(rct_gra, prd_gra)
+    assert channel.stereo_changes[0].ts is None
+    twists = pm.stereoisomers(pm.low_t(channel))
+    assert len(twists) == 2
+    for ts in (channel, *twists):
+        assert (ts.breaking, ts.forming) == ((), ())
+        assert [_site(change) for change in ts.stereo_changes] == [(1, 2)]
 
 
 def test_stereo_isomorphism_survives_relabelling() -> None:
@@ -171,6 +179,8 @@ def test_ts_graphs_amine_inversion() -> None:
     assert [_site(change) for change in ts.stereo_changes] == [1]
 
 
+# The double H swaps have no TS-slot rule (P70's last row)
+@pytest.mark.filterwarnings("ignore:No TS-slot rule")
 def test_ts_graphs_two_rotations_give_no_rotation() -> None:
     """(Z,Z) → (E,E) hexa-2,4-diene: no channel without bond changes (P44).
 
@@ -181,3 +191,19 @@ def test_ts_graphs_two_rotations_give_no_rotation() -> None:
     for ts in pm.ts_graphs(rct_gra, prd_gra):
         assert ts.breaking
         assert ts.forming
+
+
+@pytest.mark.parametrize(
+    ("rct", "prd", "count"),
+    [
+        ("CC(C)CC(C)(C)C.[OH]", "C[C](C)CC(C)(C)C.O", 1),
+        ("C[N](CC)CCC", "C[N](CC)CCC", 15),
+    ],
+)
+def test_ts_graphs_symmetric_cases(rct: str, prd: str, count: int) -> None:
+    """Many equivalent H: the search maps only the forming bonds' atoms (seconds).
+
+    Walking every isomorphism of the broken graphs took a minute or more on these.
+    """
+    rct_gra, prd_gra = (pm.without_stereo(g) for g in _sides(rct, prd))
+    assert len(pm.ts_graphs(rct_gra, prd_gra)) == count

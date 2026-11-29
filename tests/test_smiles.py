@@ -50,7 +50,7 @@ def test_charge_mismatch_raises() -> None:
         pm.from_smiles("[NH4+]", charge=0)
 
 
-def test_reaction_smiles_raises() -> None:
+def test_from_smiles_rejects_reaction_smiles() -> None:
     """A reaction SMILES raises GraphError."""
     with pytest.raises(pm.GraphError, match="reaction SMILES"):
         pm.from_smiles("CC.[OH]>>C[CH2].O")
@@ -206,6 +206,48 @@ def test_butatriene_gets_planar_chain() -> None:
     assert ls.parity is None
 
 
+@pytest.mark.parametrize(
+    ("smiles", "cis"),
+    [
+        ("C/C=C=C=C/C", False),
+        ("C\\C=C=C=C\\C", False),
+        ("C/C=C=C=C\\C", True),
+        ("C(/C)=C=C=C/C", True),  # a substituent written after its end
+        ("F/C(C)=C=C=C/C", False),  # F trans to the far CH3
+    ],
+)
+def test_cumulene_directions_are_read(smiles: str, *, cis: bool) -> None:
+    r"""`/` and `\` across a cumulene give cis or trans, as on a double bond (P92)."""
+    g = _from_smiles_quietly(smiles)
+    (ls,) = g.bond_stereo
+    assert ls.chain
+    assert ls.parity == 0
+    symbols = [None if i is None else g.symbols[i] for i in ls.atoms]
+    near_symbol = "F" if "F" in symbols else "C"
+    (near,) = (k for k in (0, 1) if symbols[k] == near_symbol)
+    (far,) = (k for k in (4, 5) if symbols[k] == "C")
+    assert (far - near == 4) is cis  # parity 0: a is cis to c, b to d
+    back = pm.from_geometry(pm.embed(g))
+    assert pm.canonical_json(back) == pm.canonical_json(g)
+
+
+def test_cumulene_directions_on_one_end_leave_it_undetermined() -> None:
+    """A `/` on one end only, or on an allene, determines nothing."""
+    for smiles in ("C/C=C=C=CC", "C/C=C=C/C"):
+        (ls,) = _from_smiles_quietly(smiles).bond_stereo
+        assert ls.parity is None, smiles
+
+
+def test_cumulene_spellings_give_one_graph() -> None:
+    """The two spellings of trans differ from cis."""
+    trans = {
+        pm.canonical_json(_from_smiles_quietly(s))
+        for s in ("C/C=C=C=C/C", "C\\C=C=C=C\\C")
+    }
+    assert len(trans) == 1
+    assert pm.canonical_json(_from_smiles_quietly("C/C=C=C=C\\C")) not in trans
+
+
 def test_pentatetraene_gets_atrop_chain() -> None:
     """CC=C=C=C=CC: four double bonds, an AtropBond on (1, 5) with chain (2, 3, 4)."""
     g = _from_smiles_quietly("CC=C=C=C=CC")
@@ -312,3 +354,60 @@ def test_backend_drops_chain_ls_with_a_warning() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         to_smg(pm.from_smiles("C=C"))
+
+
+def test_reaction_smiles_atoms_follow_map_numbers() -> None:
+    """Atom k is the atom with the k-th smallest map number, on both sides."""
+    g = pm.from_reaction_smiles("[H:5][O:3][H:1].[H:4]>>[H:5][O:3].[H:1][H:4]")
+    assert g.symbols == ("H", "O", "H", "H")
+    assert (g.breaking, g.forming) == (((0, 1),), ((0, 2),))
+
+
+def test_reaction_smiles_stereo_independent_of_smiles_order() -> None:
+    """Two writings of the same mapped reaction give the same graph (LS relabelled)."""
+    prd = ">>[C:1]([F:2])([Cl:3])[Br:4].[H:5][O:6]"
+    rxn1 = "[C@:1]([F:2])([Cl:3])([Br:4])[H:5].[O:6]" + prd
+    rxn2 = "[Cl:3][C@@:1]([F:2])([Br:4])[H:5].[O:6]" + prd.replace(
+        "[H:5][O:6]", "[O:6][H:5]"
+    )
+    g1, g2 = pm.from_reaction_smiles(rxn1), pm.from_reaction_smiles(rxn2)
+    assert g1 == g2
+    assert pm.reactants(g1) == pm.from_smiles("[C@](F)(Cl)(Br)[H].[O]")
+    (change,) = g1.stereo_changes
+    assert change.reactant is not None
+    assert change.reactant.parity is not None
+    assert change.ts == change.reactant  # still pyramidal at the TS (P70)
+
+
+def test_reaction_smiles_spin_default_is_the_lower_side() -> None:
+    """The default spin is the lower of the sides' radical counts; it can be given."""
+    rxn = "[C:1]([H:2])([H:3])=[C:4]([H:5])[H:6]>>[C:1]([H:2])([H:3])[C:4]([H:5])[H:6]"
+    assert pm.from_reaction_smiles(rxn).spin == 0
+    assert pm.from_reaction_smiles(rxn, spin=2).spin == 2
+
+
+def test_reaction_smiles_charge() -> None:
+    """The charge is the formal charges' sum, and an explicit one is checked."""
+    rxn = "[N+:1]([H:2])([H:3])([H:4])[H:5]>>[N:1]([H:2])([H:3])[H:4].[H+:5]"
+    assert pm.from_reaction_smiles(rxn).charge == 1
+    with pytest.raises(pm.GraphError, match="formal charges"):
+        pm.from_reaction_smiles(rxn, charge=0)
+
+
+@pytest.mark.parametrize(
+    ("smiles", "match"),
+    [
+        ("[H:1][H:2]", "not a reaction SMILES"),
+        ("[H:1][H:2]>[O:3]>[H:1].[H:2]", "agents"),
+        ("[H:1][H:2]>>[H:1].[H]", "unmapped"),
+        ("[CH4:1]>>[CH3:1].[H:2]", "implicit H"),
+        ("[H:1][H:1]>>[H:1].[H:1]", "twice"),
+        ("[H:1][H:2]>>[H:1].[H:3]", "different map numbers"),
+        ("[H:1][H:2]>>[H:1].[F:2]", "symbols"),
+        ("[H:1]([H:2]>>[H:1].[H:2]", "parse"),
+    ],
+)
+def test_bad_reaction_smiles_raises(smiles: str, match: str) -> None:
+    """A malformed or partly mapped reaction SMILES raises GraphError."""
+    with pytest.raises(pm.GraphError, match=match):
+        pm.from_reaction_smiles(smiles)
