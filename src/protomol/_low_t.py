@@ -5,13 +5,23 @@ The sites come from a perceived Lewis structure (`_lewis`) through the pipeline
 are kept where it has the same site.
 """
 
+import itertools
+import math
+import warnings
 from typing import Any, overload
 
+from ._compare import isomorphism
 from ._lewis import _lewis
 from ._reaction import products, reactants
-from ._smiles import _from_rdkit_mol
-from ._stereo import AtropBond, PlanarBond, StereoChange, site
-from ._ts import _with_ts_slot
+from ._smiles import _MAX_CONFIGURATIONS, _from_rdkit_mol, _is_terminal_group
+from ._stereo import AtropBond, PlanarBond, StereoChange, invert, isomers, site
+from ._ts import (
+    _centres,
+    _reacting_core,
+    _ts_sites,
+    _undetermined,
+    _with_ts_slot,
+)
 from ._types import (
     _LS,
     MolGraph,
@@ -19,9 +29,12 @@ from ._types import (
     StereoMolGraph,
     StereoReactionGraph,
     _Graph,
+    _Site,
     _site,
     _site_key,
     _stereo_fields,
+    neighbors,
+    with_stereo,
 )
 
 
@@ -48,6 +61,11 @@ def low_t(
     choice, P84), keeping the given one where the rules allow it; where they allow two
     (the twisted TSs of a rotation), it is their LS undetermined, for `stereoisomers`
     to split. Other `ts` slots are kept as they are.
+
+    On a reaction graph, a parity the scheme fixed because its site is trivial on a
+    species is opened again unless the site is also trivial on the reaction graph
+    (P94): a CH2 one of whose H moves, or an exchanging CH3, is undetermined; a
+    spectator CH3 stays fixed. A parity the input graph gave is kept.
 
     >>> from protomol import from_smiles, without_stereo
     >>> gra = from_smiles("C[C@H](N)CC")
@@ -83,9 +101,11 @@ def low_t(
         "breaking": g.breaking,
         "forming": g.forming,
     }
-    return _with_ts_slot(
+    gra = _with_ts_slot(
         StereoReactionGraph(**data, **_stereo_fields(items, reaction=True))
     )
+    fixed = _fixed_sides(g, rct, "reactant") | _fixed_sides(g, prd, "product")
+    return _reaction_trivial(gra, fixed)
 
 
 def _low_t_species(gra: MolGraph | StereoMolGraph) -> StereoMolGraph:
@@ -125,3 +145,144 @@ def _kept(given: _LS | None, perceived: _LS) -> _LS:
         if set(given.chain) != set(perceived.chain):
             return perceived
     return given
+
+
+def _fixed_sides(
+    g: ReactionGraph | StereoReactionGraph, side: StereoMolGraph, name: str
+) -> set[tuple[str, _Site]]:
+    """The (side, site) of each parity `low_t` fixed on a side: one `g` didn't give."""
+    given: dict[_Site, _LS] = {}
+    if isinstance(g, StereoReactionGraph):
+        gside = reactants(g) if name == "reactant" else products(g)
+        given = {_site(ls): ls for ls in (*gside.atom_stereo, *gside.bond_stereo)}
+    return {
+        (name, _site(ls))
+        for ls in (*side.atom_stereo, *side.bond_stereo)
+        if ls.parity is not None and given.get(_site(ls)) != ls
+    }
+
+
+def _reaction_trivial(
+    gra: StereoReactionGraph, fixed: set[tuple[str, _Site]]
+) -> StereoReactionGraph:
+    """`gra` with each parity in `fixed` opened unless trivial on the reaction graph.
+
+    `fixed` holds the (side, site) of each parity `low_t` fixed as trivial on a species
+    (P94). An unchanged LS is trivial if two equal terminal groups at it don't react
+    (`_spectator_twins`), else if inverting it gives the same reaction graph. A side
+    slot of a change is tested alone (`_opened_change`). Each test holds for every
+    configuration of the other undetermined sites (`_is_reaction_trivial`). The `ts`
+    slots are then set again by the rules.
+    """
+    if not fixed:
+        return gra
+    core = _reacting_core(gra)
+    rct = reactants(gra)
+    items: list[_LS | StereoChange] = [
+        _undetermined(ls)
+        for ls in (*gra.atom_stereo, *gra.bond_stereo)
+        if ls.parity is not None
+        and ("reactant", _site(ls)) in fixed
+        and not _spectator_twins(ls, rct, core)
+        and not _is_reaction_trivial(gra, invert(ls))
+    ]
+    items += [
+        opened
+        for c in gra.stereo_changes
+        if (opened := _opened_change(gra, c, fixed)) is not None
+    ]
+    if not items:
+        return gra
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # `low_t` warned once already
+        return _settled(with_stereo(gra, *items))
+
+
+def _opened_change(
+    gra: StereoReactionGraph, c: StereoChange, fixed: set[tuple[str, _Site]]
+) -> StereoChange | None:
+    """The change with each fixed side slot opened that isn't trivial, or None.
+
+    Each side is tested alone: inverted, the other side kept, the `ts` slot by the
+    rules. No twin shortcut: swapping two spectator twins inverts both sides at once,
+    so it makes one side a free choice, not both (an exchanging CH3's retention
+    against inversion is real).
+    """
+    sides = {"reactant": c.reactant, "product": c.product}
+    new = dict(sides)
+    for name, ls in sides.items():
+        if ls is None or ls.parity is None or (name, _site(c)) not in fixed:
+            continue
+        flipped = StereoChange(**{**sides, name: invert(ls)})
+        if not _is_reaction_trivial(gra, flipped):
+            new[name] = _undetermined(ls)
+    return None if new == sides else StereoChange(**new)
+
+
+def _is_reaction_trivial(gra: StereoReactionGraph, item: _LS | StereoChange) -> bool:
+    """Whether `item` at its site gives the same reaction graph, whatever the others.
+
+    "The others" are the other undetermined sites (an unchanged LS, a side slot), each
+    in each of its configurations, up to `_MAX_CONFIGURATIONS` in all, as `_is_trivial`
+    does on a species; the `ts` slots follow by the rules (`_settled`).
+    """
+    key = _site(item)
+    others: list[list[_LS] | list[StereoChange]] = [
+        list(isomers(ls))
+        for ls in (*gra.atom_stereo, *gra.bond_stereo)
+        if ls.parity is None and _site(ls) != key
+    ]
+    others += [
+        configs
+        for c in gra.stereo_changes
+        if _site(c) != key and len(configs := _side_configurations(c)) > 1
+    ]
+    if math.prod(len(o) for o in others) > _MAX_CONFIGURATIONS:
+        others = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # a change no rule covers: `low_t` warned once
+        for config in itertools.product(*others):
+            base = with_stereo(gra, *config)
+            if isomorphism(_settled(base), _settled(with_stereo(base, item))) is None:
+                return False
+    return True
+
+
+def _side_configurations(c: StereoChange) -> list[StereoChange]:
+    """Each configuration of a change's undetermined side slots, its `ts` slot unset."""
+    options = [
+        [None] if ls is None else list(isomers(ls)) if ls.parity is None else [ls]
+        for ls in (c.reactant, c.product)
+    ]
+    return [StereoChange(reactant=r, product=p) for r, p in itertools.product(*options)]
+
+
+def _settled(gra: StereoReactionGraph) -> StereoReactionGraph:
+    """`gra` with each TS site's `ts` slot set again by the rules from its sides."""
+    sites = set(_ts_sites(gra))
+    cleared = [
+        StereoChange(reactant=c.reactant, product=c.product)
+        for c in gra.stereo_changes
+        if _site(c) in sites and (c.reactant is not None or c.product is not None)
+    ]
+    return _with_ts_slot(with_stereo(gra, *cleared) if cleared else gra)
+
+
+def _spectator_twins(ls: _LS, side: StereoMolGraph, core: frozenset[int]) -> bool:
+    """Whether a centre of `ls` has two equal terminal groups that don't react.
+
+    Swapping the two groups is then an automorphism of the reaction graph, so the
+    unchanged LS is trivial on it whatever the other sites (P94).
+    """
+    for centre, subs in _centres(ls):
+        keys = []
+        for i in subs:
+            if i is None or not _is_terminal_group(side, i, centre):
+                continue
+            group = {i, *neighbors(side, i)} - {centre}
+            if group & core:
+                continue
+            keys.append((side.symbols[i], len(neighbors(side, i))))
+        if len(keys) != len(set(keys)):
+            return True
+    return False
