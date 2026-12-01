@@ -5,12 +5,18 @@ order `from_smiles` uses (heavy atoms as written, then the H in the order of the
 atoms), so the two graphs are index-aligned.
 """
 
+import random
+
 import autogeom as ag
 import numpy as np
 import pytest
 
 import protomol as pm
 from protomol._geometry import _ls_from_coords
+from protomol._ts import _is_open_by_rule
+from protomol._types import _site
+
+from .ts_points import FIXTURE_NAMES, ts_geometry, ts_graph
 
 SPECIES_SMILES = r"C[C@@H](O)/C=C/C"  # pm.examples.species()
 
@@ -391,3 +397,90 @@ def test_geometry_mismatches_wrong_atoms() -> None:
     geo = pm.embed(pm.from_smiles("CO"))
     with pytest.raises(pm.GraphError, match="differ"):
         pm.geometry_mismatches(pm.from_smiles("OC"), geo)
+
+
+# with_parities (P96) and the TS reader (P97), on the RGD1 saddle points of ts_points.py
+
+
+def test_with_parities_species_unchanged() -> None:
+    """On a species, the scheme's open sites are read as from_geometry reads them."""
+    smg = pm.from_smiles(SPECIES_SMILES)
+    geo = pm.embed(smg)
+    assert pm.with_parities(pm.low_t(pm.without_stereo(smg)), geo) == smg
+
+
+def test_with_parities_never_changes_a_determined_parity() -> None:
+    """A determined parity is kept even where the geometry has the other one."""
+    smg = pm.from_smiles("C[C@@H](O)F")
+    mirror = pm.embed(pm.from_smiles("C[C@H](O)F"))
+    assert pm.with_parities(smg, mirror) == smg
+    name = "MR_3080_0"
+    srg = pm.with_parities(pm.low_t(ts_graph(name)), ts_geometry(name))
+    change = pm.stereo_at(srg, 2)
+    assert isinstance(change, pm.StereoChange)
+    assert change.product is not None
+    flipped = pm.with_stereo(
+        srg,
+        pm.StereoChange(reactant=change.reactant, product=pm.invert(change.product)),
+    )
+    assert pm.with_parities(flipped, ts_geometry(name)) == flipped
+
+
+def test_with_parities_symbols_must_match() -> None:
+    """A geometry of other atoms raises GraphError."""
+    geo = pm.embed(pm.from_smiles("CO"))
+    with pytest.raises(pm.GraphError, match="differ"):
+        pm.with_parities(pm.from_smiles("CC"), geo)
+
+
+def _ts_value(g: pm.ReactionGraph, geo: ag.Geometry) -> str:
+    srg = pm.with_parities(pm.low_t(g), geo)
+    return pm.canonical_json(pm.canonical_direction(pm.transition_state(srg))[0])
+
+
+def _moved(geo: ag.Geometry, xyz: np.ndarray, symbols: list[str]) -> ag.Geometry:
+    return ag.Geometry(
+        symbols=symbols, coordinates=xyz.tolist(), charge=geo.charge, spin=geo.spin
+    )
+
+
+@pytest.mark.filterwarnings("ignore:No TS-slot rule")
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_ts_value_invariant(name: str) -> None:
+    """Reverse, 5 relabellings, and reflection (giving the enantiomer's value)."""
+    g, geo = ts_graph(name), ts_geometry(name)
+    xyz = np.asarray(geo.coordinates)
+    value = _ts_value(g, geo)
+    assert _ts_value(pm.reverse(g), geo) == value
+    rng = random.Random(name)  # noqa: S311
+    for _ in range(5):
+        perm = list(range(len(g.symbols)))
+        rng.shuffle(perm)
+        moved = _moved(geo, xyz[perm], [geo.symbols[i] for i in perm])
+        assert _ts_value(pm.relabel(g, tuple(perm)), moved) == value
+    mirror = _moved(geo, xyz * [-1.0, 1.0, 1.0], list(geo.symbols))
+    srg = pm.with_parities(pm.low_t(g), geo)
+    enantiomer = pm.transition_state(pm.enantiomer(srg))
+    expected = pm.canonical_json(pm.canonical_direction(enantiomer)[0])
+    assert _ts_value(g, mirror) == expected
+
+
+# Slots the fixture leaves open for another reason than a rule: MR_683439_0's reactant
+# C0=C5 is ill-conditioned at the TS (|cos| 0.07), and its ts slot follows that side
+NOT_BY_RULE = {"MR_683439_0": {(0, 5)}}
+
+
+@pytest.mark.filterwarnings("ignore:No TS-slot rule")
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_ts_complete_apart_from_open_by_rule(name: str) -> None:
+    """Every open slot is open by rule (a bifurcation, a swap's inversion, no rule)."""
+    srg = pm.with_parities(pm.low_t(ts_graph(name)), ts_geometry(name))
+    skip = NOT_BY_RULE.get(name, set())
+    assert all(ls.parity is not None for ls in (*srg.atom_stereo, *srg.bond_stereo))
+    for c in srg.stereo_changes:
+        if _site(c) in skip:
+            continue
+        sides = [ls for ls in (c.reactant, c.product) if ls is not None]
+        assert all(ls.parity is not None for ls in sides), c
+        if c.ts is not None and c.ts.parity is None:
+            assert _is_open_by_rule(c, srg), c

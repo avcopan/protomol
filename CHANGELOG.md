@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `with_parities(g, geo)` for `StereoMolGraph` and `StereoReactionGraph`, same type out
+  (P96, P97): `g` with each undetermined parity the coordinates decide, atom i on atom
+  i. A determined parity is never changed, no site is added or removed, and a parity the
+  coordinates don't decide, or a kind no reader covers, stays undetermined
+  (`from_geometry`'s readers and thresholds, P102). On a species it is how a scheme's
+  added sites get their parities, `with_parities(low_t(g), geo)`. On a reaction graph
+  `geo` is the saddle point's: each undetermined unchanged LS and side slot is read at
+  the TS with that side's neighbours, and each `ts` slot follows from the sides by the
+  TS-slot rules (a rotation's twist is read). A channel with no bond change keeps its
+  side slots open, a 3-centre swap's slot is never read (P101), and a core lone-pair
+  centre keeps the TS's parity (P100). A saddle point's identity is
+  `canonical_direction(transition_state(with_parities(low_t(rxn), ts_geo)))` (P99),
+  shown in `user_guide/02-identity.qmd`. It replaces the private
+  `_with_parities_from_geometry`.
+
+### Changed
+
+- On a reaction graph, `low_t` judges a site trivial on the reaction graph, not on each
+  side's species (P94): a parity it fixed because the site is trivial on a species is
+  opened again unless the site is also trivial on the reaction graph, for every
+  configuration of the other undetermined sites, repeating until nothing more opens. A
+  CH2 one of whose H moves, or an exchanging CH3, is undetermined; a spectator CH3 stays
+  fixed. A parity the input gave is kept, and species graphs are unchanged.
+  `stereoisomers` of such a reaction graph may give more channels.
+- A bond end that swaps a substituent with retention gets a `PlanarBond` `ts` slot with
+  `None` at the swapped place, the same from either direction (P95). A change no rule
+  covers still warns and stays undetermined, but its fallback slot is built on atoms
+  both sides share, so a TS and its reverse get one value; such slots, like an in-plane
+  inversion or a one-side swap, are open by rule.
+- `low_t` on a reaction graph is faster: the Lewis structure behind the TS-slot rules
+  is solved once per side, and P94's tests reuse the maps that showed a site trivial
+  (the 19 slowest of 5,000 RGD1 TSs, 12–28 atoms: 40–210 s to 3–10 s; no result
+  changed).
+
 ## [0.0.4] - 2026-11-28
 
 ### Added

@@ -16,14 +16,16 @@ lone pair, or the unpaired electron of a pyramidal radical) or
 (CH3, CH2, NH2) are left out of the strings: they are always there and trivial.
 """
 
+import random
 import re
 from dataclasses import dataclass
 
 import pytest
 
 import protomol as pm
-from protomol._geometry import _with_parities_from_geometry
 from protomol._types import neighbors
+
+from .ts_points import FIXTURE_NAMES, ts_graph
 
 
 @dataclass(frozen=True)
@@ -388,5 +390,100 @@ def test_parities_from_geometry(case: Case) -> None:
     """A plain graph's `low_t` sites, filled from a geometry, give `from_geometry`'s."""
     geo = pm.embed(pm.from_smiles(case.smiles))
     back = pm.from_geometry(geo)
-    filled = _with_parities_from_geometry(pm.low_t(pm.without_stereo(back)), geo)
+    filled = pm.with_parities(pm.low_t(pm.without_stereo(back)), geo)
     assert pm.canonical_json(filled) == pm.canonical_json(back), case.why
+
+
+# P94: triviality on the reaction graph (the RGD1 saddle points of tests/ts_points.py)
+
+
+def _side(
+    srg: pm.StereoReactionGraph, site: int | tuple[int, int], side: str
+) -> pm.Stereo | None:
+    change = pm.stereo_at(srg, site)
+    assert isinstance(change, pm.StereoChange)
+    return getattr(change, side)
+
+
+def _parity(ls: pm.Stereo | None) -> int | None:
+    assert ls is not None
+    return ls.parity
+
+
+def test_p94_moving_h_opens_ch2() -> None:
+    """MR_3080_0: a CH2 one of whose H moves stays open on the reaction graph."""
+    g = ts_graph("MR_3080_0")
+    srg = pm.low_t(g)
+    # C0 (propanal's CH2, H6 moving to C2) and C2 (the epoxide's CH2, H6 arriving)
+    assert _parity(pm.stereo_at(pm.low_t(pm.reactants(g)), 0)) is not None
+    assert _parity(_side(srg, 0, "reactant")) is None
+    assert _parity(pm.stereo_at(pm.low_t(pm.products(g)), 2)) is not None
+    assert _parity(_side(srg, 2, "product")) is None
+
+
+def test_p94_exchanging_ch3_opens_both_sides() -> None:
+    """MR_492128_1: the CH3 swapping an H opens both sides, each tested alone."""
+    srg = pm.low_t(ts_graph("MR_492128_1"))
+    assert _parity(_side(srg, 0, "reactant")) is None
+    assert _parity(_side(srg, 0, "product")) is None
+
+
+def test_p94_spectator_ch3_stays_fixed() -> None:
+    """MR_3080_0: the CH3 (C1) doesn't react, so its trivial parity stays fixed."""
+    srg = pm.low_t(ts_graph("MR_3080_0"))
+    ch3 = pm.stereo_at(srg, 1)
+    assert isinstance(ch3, pm.Tetrahedral)
+    assert ch3.parity is not None
+
+
+def test_p94_species_unchanged() -> None:
+    """A species graph's trivial parities stay fixed, whatever reaction it is in."""
+    for name in ("MR_3080_0", "MR_492128_1"):
+        rct = pm.reactants(ts_graph(name))
+        assert _parity(pm.stereo_at(pm.low_t(rct), 0)) is not None
+
+
+def test_p94_given_parity_kept() -> None:
+    """A parity the input gave is kept, even where the scheme would open it."""
+    srg = pm.low_t(ts_graph("MR_492128_1"))
+    change = pm.stereo_at(srg, 0)
+    assert isinstance(change, pm.StereoChange)
+    assert change.reactant is not None
+    given = pm.with_stereo(
+        srg,
+        pm.StereoChange(
+            reactant=change.reactant.model_validate(
+                {**dict(change.reactant), "parity": 1}
+            ),
+            product=change.product,
+        ),
+    )
+    assert _parity(_side(pm.low_t(given), 0, "reactant")) == 1
+
+
+@pytest.mark.filterwarnings("ignore:No TS-slot rule")
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_low_t_reaction_idempotent_and_relabel_invariant(name: str) -> None:
+    """low_t(low_t(g)) == low_t(g); 5 random relabellings give one canonical form."""
+    g = ts_graph(name)
+    srg = pm.low_t(g)
+    assert pm.low_t(srg) == srg
+    value = pm.canonical_json(srg)
+    rng = random.Random(name)  # noqa: S311
+    for _ in range(5):
+        perm = list(range(len(g.symbols)))
+        rng.shuffle(perm)
+        assert pm.canonical_json(pm.low_t(pm.relabel(g, tuple(perm)))) == value
+
+
+def test_p94_repeats_until_nothing_opens() -> None:
+    """MR_375503_2: the urea C stays open once its N's are open (a reflection failure).
+
+    With both N parities fixed and equal, inverting the C gives the same reaction
+    graph; once the N's are opened it doesn't, so the pass repeats.
+    """
+    g = ts_graph("MR_375503_2")
+    srg = pm.low_t(g)
+    for atom in (9, 10, 11):  # the C forming a bond to C1, and its two N's
+        assert _parity(pm.stereo_at(pm.low_t(pm.products(g)), atom)) is not None
+        assert _parity(_side(srg, atom, "product")) is None

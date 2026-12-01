@@ -28,6 +28,7 @@ from ._geometry import (
     embed,
     from_geometry,
     geometry_mismatches,
+    with_parities,
 )
 from ._isomers import stereoisomers, transition_state
 from ._json import from_json, to_json
@@ -128,6 +129,7 @@ __all__ = [
     "transition_state",
     "ts_graphs",
     "umbrellas",
+    "with_parities",
     "with_stereo",
     "without_stereo",
 ]
