@@ -247,7 +247,10 @@ True
 ```
 
 A reaction graph's two sides are reassigned separately, and each `StereoChange` slot
-follows its side's site. The TS slots are kept as they are:
+follows its side's site; a `ts` slot follows the sides by the TS-slot rules (pm P70,
+P84). A site is fixed as trivial only if it is trivial on the reaction graph (pm P94): a
+CH2 one of whose H moves is undetermined, though it is trivial on either side. A
+determined TS is kept as it is:
 
 ```python
 >>> ts = pm.examples.stereoisomerization_ts()
@@ -257,7 +260,7 @@ True
 ```
 
 ::: {.callout-note}
-Planned: January (`high_t`, InChI's rules) and Phase 5 (TS sites).
+Planned: January (`high_t`, InChI's rules).
 :::
 
 ## An SMG identity algorithm
