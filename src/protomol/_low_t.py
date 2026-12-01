@@ -10,9 +10,10 @@ import math
 import warnings
 from typing import Any, overload
 
-from ._compare import isomorphism
+from ._backend import Matchable, matchable
+from ._compare import _isomorphism
 from ._lewis import _lewis
-from ._reaction import products, reactants
+from ._reaction import products, reactants, relabel
 from ._smiles import _MAX_CONFIGURATIONS, _from_rdkit_mol, _is_terminal_group
 from ._stereo import AtropBond, PlanarBond, StereoChange, invert, isomers, site
 from ._ts import (
@@ -177,14 +178,59 @@ def _reaction_trivial(
     The pass repeats until it opens nothing: opening a site can make another that
     looked trivial non-trivial (at a urea C(NH2)2, the C looks trivial while both N
     parities are fixed and equal, and isn't once they are open).
+
+    The tests of one call share a `_Memo`, which makes the later passes cheap without
+    changing a result.
     """
-    while (opened := _reaction_trivial_pass(gra, fixed)) is not gra:
+    memo = _Memo()
+    while (opened := _reaction_trivial_pass(gra, fixed, memo)) is not gra:
         gra = opened
     return gra
 
 
+class _Memo:
+    """What the tests of one `_reaction_trivial` call share; it changes no result.
+
+    `_settled` is memoized, and so is `matchable`. The maps that showed a site trivial
+    are kept, and a later comparison at that site first tries them by labelled
+    equality (`relabel(g1, m) == g2` is a map `isomorphism` would accept), so VF2 runs
+    only when none fits. A site is usually trivial by one map (two twin H swapped),
+    whatever the configuration of the others, and a later pass multiplies those
+    configurations by each site it opened.
+    """
+
+    def __init__(self) -> None:
+        self._settled: dict[StereoReactionGraph, StereoReactionGraph] = {}
+        self._matchable: dict[StereoReactionGraph, Matchable] = {}
+        self._maps: dict[_Site, list[tuple[int, ...]]] = {}
+
+    def settled(self, gra: StereoReactionGraph) -> StereoReactionGraph:
+        """`_settled(gra)`."""
+        if gra not in self._settled:
+            self._settled[gra] = _settled(gra)
+        return self._settled[gra]
+
+    def isomorphic(
+        self, key: _Site, g1: StereoReactionGraph, g2: StereoReactionGraph
+    ) -> bool:
+        """Whether `isomorphism(g1, g2)` finds a map, in a test at site `key`."""
+        maps = self._maps.setdefault(key, [])
+        if any(relabel(g1, m) == g2 for m in maps):
+            return True
+        m = _isomorphism(g1, g2, self._match(g1), self._match(g2))
+        if m is None:
+            return False
+        maps.append(m)
+        return True
+
+    def _match(self, gra: StereoReactionGraph) -> Matchable:
+        if gra not in self._matchable:
+            self._matchable[gra] = matchable(gra)
+        return self._matchable[gra]
+
+
 def _reaction_trivial_pass(
-    gra: StereoReactionGraph, fixed: set[tuple[str, _Site]]
+    gra: StereoReactionGraph, fixed: set[tuple[str, _Site]], memo: _Memo
 ) -> StereoReactionGraph:
     """One pass of `_reaction_trivial`: `gra` itself if it opens nothing."""
     if not fixed:
@@ -197,12 +243,12 @@ def _reaction_trivial_pass(
         if ls.parity is not None
         and ("reactant", _site(ls)) in fixed
         and not _spectator_twins(ls, rct, core)
-        and not _is_reaction_trivial(gra, invert(ls))
+        and not _is_reaction_trivial(gra, invert(ls), memo)
     ]
     items += [
         opened
         for c in gra.stereo_changes
-        if (opened := _opened_change(gra, c, fixed)) is not None
+        if (opened := _opened_change(gra, c, fixed, memo)) is not None
     ]
     if not items:
         return gra
@@ -212,7 +258,10 @@ def _reaction_trivial_pass(
 
 
 def _opened_change(
-    gra: StereoReactionGraph, c: StereoChange, fixed: set[tuple[str, _Site]]
+    gra: StereoReactionGraph,
+    c: StereoChange,
+    fixed: set[tuple[str, _Site]],
+    memo: _Memo,
 ) -> StereoChange | None:
     """The change with each fixed side slot opened that isn't trivial, or None.
 
@@ -227,12 +276,14 @@ def _opened_change(
         if ls is None or ls.parity is None or (name, _site(c)) not in fixed:
             continue
         flipped = StereoChange(**{**sides, name: invert(ls)})
-        if not _is_reaction_trivial(gra, flipped):
+        if not _is_reaction_trivial(gra, flipped, memo):
             new[name] = _undetermined(ls)
     return None if new == sides else StereoChange(**new)
 
 
-def _is_reaction_trivial(gra: StereoReactionGraph, item: _LS | StereoChange) -> bool:
+def _is_reaction_trivial(
+    gra: StereoReactionGraph, item: _LS | StereoChange, memo: _Memo
+) -> bool:
     """Whether `item` at its site gives the same reaction graph, whatever the others.
 
     "The others" are the other undetermined sites (an unchanged LS, a side slot), each
@@ -256,7 +307,8 @@ def _is_reaction_trivial(gra: StereoReactionGraph, item: _LS | StereoChange) -> 
         warnings.simplefilter("ignore")  # a change no rule covers: `low_t` warned once
         for config in itertools.product(*others):
             base = with_stereo(gra, *config)
-            if isomorphism(_settled(base), _settled(with_stereo(base, item))) is None:
+            flipped = with_stereo(base, item)
+            if not memo.isomorphic(key, memo.settled(base), memo.settled(flipped)):
                 return False
     return True
 

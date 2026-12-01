@@ -6,6 +6,7 @@ centre). A TS site is an LS with an atom in the core: an atom LS centred there, 
 bond LS with an end there. It is the same "touched" test `ts_graphs` uses (P41).
 """
 
+import functools
 import itertools
 import warnings
 
@@ -397,15 +398,25 @@ def _is_triple(gra: StereoReactionGraph, side: str, bond: _Site) -> bool:
     i, j = bond
     if (i, j) in dropped or (i, j) not in set(gra.bonds):
         return False
-    mol = _lewis(
-        MolGraph(
-            symbols=gra.symbols,
-            bonds=[b for b in gra.bonds if b not in dropped],
-            charge=gra.charge,
-            spin=gra.spin,
-        )
+    bonds = tuple(b for b in gra.bonds if b not in dropped)
+    return (i, j) in _triple_bonds(gra.symbols, bonds, gra.charge, gra.spin)
+
+
+@functools.lru_cache(maxsize=64)
+def _triple_bonds(
+    symbols: tuple[str, ...], bonds: tuple[tuple[int, int], ...], charge: int, spin: int
+) -> frozenset[tuple[int, int]]:
+    """The triple bonds of a Lewis structure of a species, by its constitution.
+
+    Cached: the structure depends on the constitution alone, and `low_t`'s P94 test
+    asks for a side's structure once per configuration of the other sites.
+    """
+    mol = _lewis(MolGraph(symbols=symbols, bonds=bonds, charge=charge, spin=spin))
+    return frozenset(
+        (i, j)
+        for i, j in bonds
+        if mol.GetBondBetweenAtoms(i, j).GetBondTypeAsDouble() == 3  # noqa: PLR2004
     )
-    return mol.GetBondBetweenAtoms(i, j).GetBondTypeAsDouble() == 3  # noqa: PLR2004
 
 
 def _undetermined[S: _LS](ls: S) -> S:
