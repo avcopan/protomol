@@ -23,7 +23,6 @@ from dataclasses import dataclass
 import pytest
 
 import protomol as pm
-from protomol._geometry import _with_parities_from_geometry
 from protomol._types import neighbors
 
 from .ts_points import FIXTURE_NAMES, ts_graph
@@ -391,7 +390,7 @@ def test_parities_from_geometry(case: Case) -> None:
     """A plain graph's `low_t` sites, filled from a geometry, give `from_geometry`'s."""
     geo = pm.embed(pm.from_smiles(case.smiles))
     back = pm.from_geometry(geo)
-    filled = _with_parities_from_geometry(pm.low_t(pm.without_stereo(back)), geo)
+    filled = pm.with_parities(pm.low_t(pm.without_stereo(back)), geo)
     assert pm.canonical_json(filled) == pm.canonical_json(back), case.why
 
 

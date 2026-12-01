@@ -161,6 +161,48 @@ mirror image):
 
 ```
 
+### A saddle point's identity
+
+A saddle point's identity is a function of its reaction graph and its own geometry (pm
+P97). `low_t` gives the graph its sites, opening any that are trivial on a species but
+not on the reaction (a CH3 that swaps an H, pm P94); `with_parities` reads each open side
+slot from the TS geometry, and each `ts` slot follows from the two sides by the TS-slot
+rules. The stored value is per enantiomer (pm P99): the canonical direction of
+`transition_state`, with no `canonical_enantiomer`.
+
+The dyotropic H swap in acetaldehyde (RGD1 `MR_492128_1`): H3 moves from C1 to C0 as H6
+moves from C0 to C1. C0 swaps a neighbour with inversion, so its `ts` slot is a
+`TrigonalBipyramidal` with H3 and H6 axial. Here that is a label for "inverted": the
+moving atoms bridge C0 and C1, with no axial pair to read (a 3-centre swap, pm P101).
+
+```python
+>>> import autogeom
+>>> symbols = ["C", "C", "O", "H", "H", "H", "H"]
+>>> rct = pm.MolGraph(symbols=symbols, bonds=[(0, 1), (1, 2), (1, 3), (0, 4), (0, 5), (0, 6)])
+>>> prd = pm.MolGraph(symbols=symbols, bonds=[(0, 1), (1, 2), (1, 6), (0, 3), (0, 4), (0, 5)])
+>>> rxn = pm.reaction_graph(rct, prd)
+>>> ts_geo = autogeom.Geometry(
+...     symbols=symbols,
+...     coordinates=[
+...         [-1.17837, -0.21797, 0.00009],
+...         [0.15106, 0.30317, -0.00033],
+...         [1.27662, -0.27639, -0.00018],
+...         [-0.00212, 1.1442, 0.78362],
+...         [-2.00223, 0.4864, -0.00019],
+...         [-1.40341, -1.2804, 0.00066],
+...         [-0.00227, 1.14344, -0.78507],
+...     ],
+...     charge=0,
+...     spin=0,
+... )
+>>> ts = pm.with_parities(pm.low_t(rxn), ts_geo)
+>>> change = pm.stereo_at(ts, 0)
+>>> change.reactant.parity, change.product.parity, change.ts.kind
+(-1, 1, 'TrigonalBipyramidal')
+>>> value = pm.canonical_json(pm.canonical_direction(pm.transition_state(ts))[0])
+
+```
+
 A chain LS (an allene or cumulene axis) counts too, so an achiral allene is its own
 mirror image and a chiral one isn't:
 
@@ -233,7 +275,7 @@ def smg_low_t(geo, gra, other_geos):      # registered as "smg_low_t@1", orders 
         gra = pm.from_geometry(geo)
     elif pm.geometry_mismatches(gra, geo):  # disagree: warn, naming the atoms; perceive
         gra = pm.from_geometry(geo)
-    low = fill_parities(pm.low_t(gra), geo)  # added sites read from geo (private, P57)
+    low = pm.with_parities(pm.low_t(gra), geo)  # added sites read from geo (P57, P96)
     can, atom_map = pm.canonical_form(low)
     return IdentityResult(value=pm.canonical_json(can), atom_map=atom_map)
 ```
