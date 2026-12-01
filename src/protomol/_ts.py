@@ -95,9 +95,19 @@ def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[_LS | None]
     - With no bond change, a `PlanarBond` (not a chain): an `AtropBond` on r's atoms,
       both parities (the mirror-image twisted TSs, P39); a lone-pair centre: None
       (planar at the TS).
-    - Else: r undetermined, with a warning.
+    - A `PlanarBond` end (not a chain) that swaps one substituent for another, breaking
+      one bond and forming the other (P95): with retention (the two sides agree with
+      None at the swapped place), that `PlanarBond` with None there; undetermined if
+      a side is. Otherwise (an in-plane inversion) the fallback below, open by rule.
+    - Else (no rule covers the change): the LS on the atoms both sides have at the same
+      places, undetermined, with a warning (`_fallback_slot`, P95).
     A change with only a `ts` slot keeps it. Each rule gives the same slot for the
     reverse reaction, so a TS has one graph whichever way it was built (P81).
+
+    At a 3-centre swap (the incoming or the leaving atom closes a 3-ring with the
+    centre and a neighbour it keeps, in the TS graph: a 1,2-shift, a dyotropic swap, a
+    3-ring closure or opening), the backside and frontside slots are labels for
+    "inverted" and "retained", with no geometric form (P101).
     """
     r, p = change.reactant, change.product
     if r is None and p is None:
@@ -119,6 +129,13 @@ def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[_LS | None]
         and not r.chain
     ):
         slots = [*isomers(AtropBond(atoms=r.atoms))]
+    elif (swap := _bond_end_swap(r, p, gra)) is not None:
+        leaving, attacking = swap
+        shared_r, shared_p = _blanked(r, leaving), _blanked(p, attacking)
+        if r.parity is None or p.parity is None:
+            slots = [_undetermined(shared_r)]
+        elif shared_r == shared_p:
+            slots = [shared_r]
     if slots is not None:
         return slots
     msg = (
@@ -126,7 +143,90 @@ def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[_LS | None]
         "left undetermined"
     )
     warnings.warn(msg, stacklevel=2)
-    return [_undetermined(r)]
+    return [_fallback_slot(r, p)]
+
+
+def _bond_end_swap(
+    r: _LS | None, p: _LS | None, gra: StereoReactionGraph
+) -> tuple[int, int] | None:
+    """The (leaving, attacking) atoms of a `PlanarBond` end that swaps one, or None.
+
+    Both sides a `PlanarBond` (not a chain) on the same bond; one substituent lost and
+    one gained, at the same end, the first's bond to it breaking and the second's
+    forming (P95).
+    """
+    if not (isinstance(r, PlanarBond) and isinstance(p, PlanarBond)):
+        return None
+    if r.chain or p.chain or set(r.atoms[2:4]) != set(p.atoms[2:4]):
+        return None
+    lost = {a for a in r.atoms if a is not None} - set(p.atoms)
+    gained = {a for a in p.atoms if a is not None} - set(r.atoms)
+    if len(lost) != 1 or len(gained) != 1:
+        return None
+    (leaving,), (attacking,) = lost, gained
+    breaking = {frozenset(b) for b in gra.breaking}
+    forming = {frozenset(b) for b in gra.forming}
+    for end in r.atoms[2:4]:
+        if {end, leaving} in breaking and {end, attacking} in forming:
+            return leaving, attacking
+    return None
+
+
+def _blanked[S: _LS](ls: S, atom: int) -> S:
+    """`ls` with `atom` replaced by None (same kind, parity and chain)."""
+    atoms = tuple(None if a == atom else a for a in ls.atoms)
+    return type(ls).model_validate({**dict(ls), "atoms": atoms})
+
+
+def _fallback_slot(r: _LS, p: _LS) -> _LS:
+    """The undetermined slot of a change no rule covers, on the atoms both sides share.
+
+    Each side keeps an atom only where the other side has it at the same set of places
+    (`_places`); the kinds ordered by name when the two sides give different ones. So
+    the slot is the same in either direction (P95, P81).
+    """
+    candidates = []
+    for ls, other in ((r, p), (p, r)):
+        places, mine = _places(other), _places(ls)
+        atoms = tuple(
+            a if a is not None and places.get(a) == mine[a] else None for a in ls.atoms
+        )
+        try:
+            candidates.append(
+                type(ls).model_validate({**dict(ls), "atoms": atoms, "parity": None})
+            )
+        except ValueError:
+            continue
+    if not candidates:
+        return _undetermined(r)
+    return min(candidates, key=lambda ls: (ls.kind, _sort_atoms(ls)))
+
+
+def _sort_atoms(ls: _LS) -> tuple[int, ...]:
+    return tuple(-1 if a is None else a for a in ls.atoms)
+
+
+def _places(ls: _LS) -> dict[int, frozenset[int]]:
+    """Each atom of an LS and the set of centres it is on (a 3-ring atom: both ends)."""
+    places: dict[int, set[int]] = {}
+    for centre, subs in _centres(ls):
+        places.setdefault(centre, set()).add(centre)
+        for a in subs:
+            if a is not None:
+                places.setdefault(a, set()).add(centre)
+    return {a: frozenset(cs) for a, cs in places.items()}
+
+
+def _centres(ls: _LS) -> list[tuple[int, tuple[OInt, ...]]]:
+    """Each centre of an LS with its substituents: the atom, or a bond's two ends."""
+    if isinstance(ls, PlanarBond | AtropBond):
+        a, b, end1, end2, c, d = ls.atoms
+        assert end1 is not None  # noqa: S101 (bond ends are atoms)
+        assert end2 is not None  # noqa: S101
+        return [(end1, (a, b)), (end2, (c, d))]
+    centre = ls.atoms[0]
+    assert centre is not None  # noqa: S101 (a centre is an atom)
+    return [(centre, ls.atoms[1:])]
 
 
 def _one_side_slot(r: _LS | None, p: _LS | None, gra: StereoReactionGraph) -> _LS:
@@ -186,7 +286,8 @@ def _is_open_by_rule(change: StereoChange, gra: StereoReactionGraph) -> bool:
     """Whether the rules leave a change's `ts` slot undetermined with its sides fixed.
 
     A bifurcation: the configuration is set after the TS, so the TS doesn't fix the
-    side slot either (P74). Also a change no rule covers.
+    side slot either (P74). Also a change no rule covers, and a bond-end swap without
+    retention (P95).
     """
     sides = [ls for ls in (change.reactant, change.product) if ls is not None]
     if not sides or any(ls.parity is None for ls in sides):

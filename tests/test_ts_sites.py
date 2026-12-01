@@ -8,7 +8,15 @@ The reactions and their expected TS graphs are the tables of the TS-sites guide
 import pytest
 
 import protomol as pm
-from protomol._ts import _reacting_core, _ts_sites, _with_ts_slots
+from protomol._ts import (
+    _is_open_by_rule,
+    _reacting_core,
+    _ts_sites,
+    _undetermined,
+    _with_ts_slots,
+)
+
+from .ts_points import ts_graph
 
 
 def _channels(rct: str, prd: str) -> list[pm.StereoReactionGraph]:
@@ -285,3 +293,61 @@ def test_transition_state_keeps_other_graphs() -> None:
         assert pm.transition_state(srg) == srg
     with pytest.raises(TypeError):
         pm.transition_state(pm.examples.species())  # ty: ignore[invalid-argument-type]
+
+
+# P95: the bond-end swap slot and the direction-free fallback
+
+
+def _vinylic(prd: str) -> pm.StereoReactionGraph:
+    (channel,) = pm.ts_graphs(pm.from_smiles("F/C=C/Cl.[Br-]"), pm.from_smiles(prd))
+    return channel
+
+
+def test_bond_end_swap_retention_slot() -> None:
+    """F/C=C/Cl + Br- -> F/C=C/Br + Cl-: the PlanarBond with None at the swap."""
+    (srg,) = _with_ts_slots(_vinylic("F/C=C/Br.[Cl-]"))
+    assert _ts(srg, (1, 2)) == pm.PlanarBond(atoms=(None, 6, 2, 1, 5, 0), parity=0)
+    (rev,) = _with_ts_slots(pm.reverse(_vinylic("F/C=C/Br.[Cl-]")))
+    assert _ts(rev, (1, 2)) == _ts(srg, (1, 2))
+    # A side undetermined: the same LS, undetermined
+    change = _change(srg, (1, 2))
+    assert change.product is not None
+    open_side = pm.with_stereo(
+        srg,
+        pm.StereoChange(
+            reactant=change.reactant, product=_undetermined(change.product)
+        ),
+    )
+    (opened,) = _with_ts_slots(open_side)
+    assert _ts(opened, (1, 2)) == _undetermined(_ts(srg, (1, 2)))
+
+
+def test_bond_end_swap_other_is_open_by_rule() -> None:
+    """An in-plane inversion at a bond end: the fallback, open by rule."""
+    channel = _vinylic(r"F/C=C\Br.[Cl-]")
+    with pytest.warns(UserWarning, match="No TS-slot rule"):
+        (srg,) = _with_ts_slots(channel)
+    slot = _ts(srg, (1, 2))
+    assert slot == pm.PlanarBond(atoms=(None, 6, 2, 1, 0, 5), parity=None)
+    with pytest.warns(UserWarning, match="No TS-slot rule"):
+        (rev,) = _with_ts_slots(pm.reverse(channel))
+    assert _ts(rev, (1, 2)) == slot
+    assert _is_open_by_rule(_change(srg, (1, 2)), srg)
+
+
+def test_fallback_is_direction_free() -> None:
+    """No rule covers a change with an atom on both bond ends: same slot reversed."""
+    # Atom 5 bonds to both ends of C4-C6 in the product (a 3-ring on the bond)
+    g = ts_graph("MR_683439_0")
+    with pytest.warns(UserWarning, match="No TS-slot rule"):
+        fwd = pm.low_t(g)
+    with pytest.warns(UserWarning, match="No TS-slot rule"):
+        rev = pm.low_t(pm.reverse(g))
+    change = _change(fwd, (4, 6))
+    assert change.reactant is not None
+    assert change.product is not None
+    assert {a for a in change.product.atoms if a is not None} - {
+        a for a in change.reactant.atoms if a is not None
+    } == set()
+    assert _ts(fwd, (4, 6)) == _ts(rev, (4, 6))
+    assert _ts(fwd, (4, 6)) == pm.PlanarBond(atoms=(None, None, 6, 4, None, 13))
