@@ -474,3 +474,16 @@ def test_low_t_reaction_idempotent_and_relabel_invariant(name: str) -> None:
         perm = list(range(len(g.symbols)))
         rng.shuffle(perm)
         assert pm.canonical_json(pm.low_t(pm.relabel(g, tuple(perm)))) == value
+
+
+def test_p94_repeats_until_nothing_opens() -> None:
+    """MR_375503_2: the urea C stays open once its N's are open (a reflection failure).
+
+    With both N parities fixed and equal, inverting the C gives the same reaction
+    graph; once the N's are opened it doesn't, so the pass repeats.
+    """
+    g = ts_graph("MR_375503_2")
+    srg = pm.low_t(g)
+    for atom in (9, 10, 11):  # the C forming a bond to C1, and its two N's
+        assert _parity(pm.stereo_at(pm.low_t(pm.products(g)), atom)) is not None
+        assert _parity(_side(srg, atom, "product")) is None

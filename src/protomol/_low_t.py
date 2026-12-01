@@ -173,7 +173,20 @@ def _reaction_trivial(
     slot of a change is tested alone (`_opened_change`). Each test holds for every
     configuration of the other undetermined sites (`_is_reaction_trivial`). The `ts`
     slots are then set again by the rules.
+
+    The pass repeats until it opens nothing: opening a site can make another that
+    looked trivial non-trivial (at a urea C(NH2)2, the C looks trivial while both N
+    parities are fixed and equal, and isn't once they are open).
     """
+    while (opened := _reaction_trivial_pass(gra, fixed)) is not gra:
+        gra = opened
+    return gra
+
+
+def _reaction_trivial_pass(
+    gra: StereoReactionGraph, fixed: set[tuple[str, _Site]]
+) -> StereoReactionGraph:
+    """One pass of `_reaction_trivial`: `gra` itself if it opens nothing."""
     if not fixed:
         return gra
     core = _reacting_core(gra)
