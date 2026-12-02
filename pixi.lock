@@ -150,8 +150,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-inspection-0.4.5-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
-      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.5-pyh4616a5c_0.conda
-      - conda_source: protomol[074e5cc1] @ .
+      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.6-pyh4616a5c_0.conda
+      - conda_source: protomol[e36e589a] @ .
   dev:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -412,8 +412,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/uvicorn-0.54.0-pyh53cf698_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/uvicorn-standard-0.54.0-h6c8c7fd_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
-      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.5-pyh4616a5c_0.conda
-      - conda_source: protomol[074e5cc1] @ .
+      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.6-pyh4616a5c_0.conda
+      - conda_source: protomol[e36e589a] @ .
       - pypi: https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0f/40/63a5f02cc09655207d004d33a9cda248b5f5fbc7b2ccccd81142817a06a4/argon2_cffi_bindings-26.2.0-cp315-abi3.abi3t-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/15/d5/a8f9149b97cced9e1f4bff92ff0b6206120e2c853ae774d7020d6ecd8fa8/fqdn-1.6.0-py3-none-any.whl
@@ -626,8 +626,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-inspection-0.4.5-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
-      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.5-pyh4616a5c_0.conda
-      - conda_source: protomol[074e5cc1] @ .
+      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.6-pyh4616a5c_0.conda
+      - conda_source: protomol[e36e589a] @ .
   test-lowest:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -779,8 +779,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.12.2-pyha770c72_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026c-h151e31d_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/wcwidth-0.1.7-py_1.tar.bz2
-      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.5-pyh4616a5c_0.conda
-      - conda_source: protomol[074e5cc1] @ .
+      - conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.6-pyh4616a5c_0.conda
+      - conda_source: protomol[e36e589a] @ .
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_libgcc_mutex-0.1-conda_forge.tar.bz2
   sha256: fe51de6107f9edc7aa4f786a70f4a883943bc9d39b3bb7307c04c41410990726
@@ -3324,7 +3324,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/pyyaml?source=compressed-mapping
+  - pkg:pypi/pyyaml?source=hash-mapping
   run_exports: {}
   size: 226096
   timestamp: 1793655133957
@@ -3343,7 +3343,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/pyzmq?source=compressed-mapping
+  - pkg:pypi/pyzmq?source=hash-mapping
   run_exports: {}
   size: 216444
   timestamp: 1793791645017
@@ -6084,7 +6084,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/rich-toolkit?source=hash-mapping
+  - pkg:pypi/rich-toolkit?source=compressed-mapping
   run_exports: {}
   size: 37377
   timestamp: 1791458547400
@@ -6312,7 +6312,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/truststore?source=hash-mapping
+  - pkg:pypi/truststore?source=compressed-mapping
   run_exports: {}
   size: 24467
   timestamp: 1791873594717
@@ -6491,9 +6491,9 @@ packages:
   run_exports: {}
   size: 24791
   timestamp: 1792622774790
-- conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.5-pyh4616a5c_0.conda
-  sha256: b4fc6d41ef82ead5197bd37f43b82d79864da39074cdd8de66a699b27a9ef371
-  md5: 5c29a452a7912049f6fd6a0ad5a10996
+- conda: https://repo.prefix.dev/avcopan/automech/noarch/autogeom-0.0.6-pyh4616a5c_0.conda
+  sha256: 96e355880e0bf6b7b4a68022e0dd36035ef19b76530d4ac8c5446b4217aa3109
+  md5: eae38ea240145ef2e98ea5b76b326533
   depends:
   - python >=3.13
   - python *
@@ -6506,13 +6506,13 @@ packages:
   - scipy >=1.15
   license: MIT
   run_exports: {}
-  size: 33324
-  timestamp: 1795541302510
-- conda_source: protomol[074e5cc1] @ .
+  size: 33422
+  timestamp: 1796095210567
+- conda_source: protomol[e36e589a] @ .
   variants:
     target_platform: noarch
   depends:
-  - autogeom >=0.0.5
+  - autogeom ==0.0.6
   - more-itertools >=8
   - networkx >=3.5
   - numpy >=2.2
