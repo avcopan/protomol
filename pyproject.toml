@@ -103,8 +103,10 @@ addopts = [
     "--cov-report=term-missing",
     "--cov-report=html",
 ]
+markers = [
+    "slow: skipped by the pre-commit hook (CI runs them); the symmetry-number benchmark sets (about 20 s)",
+]
 doctest_optionflags = "NORMALIZE_WHITESPACE"
-markers = ["slow: the symmetry-number benchmark sets (about 20 s)"]
 
 # Pytest-cov configurations
 [tool.coverage.run]

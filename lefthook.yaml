@@ -1,5 +1,7 @@
 # Commands are run in the order of their names. Commands tagged "check" are also run by
 # `pixi run pre-commit-check`, which skips the tests (see pixi.toml).
+# To keep commits fast, the hook skips tests marked `slow` and `test-lowest`: CI runs both,
+# and `pixi run release` runs `test-lowest` first.
 pre-commit:
   parallel: false
   exclude:
@@ -34,10 +36,7 @@ pre-commit:
       tags: [check]
 
     6-test:
-      run: pixi run -e test test
-
-    7-test-lowest:
-      run: pixi run -e test-lowest test
+      run: pixi run -e test test -m "not slow"  # CI runs the slow tests too
 
     8-workflows:
       run: pixi run -e dev workflows
