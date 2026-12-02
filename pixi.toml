@@ -30,6 +30,7 @@ default = { solve-group = "default" }
 test = { features = ["test"], solve-group = "default"}
 dev = { features = ["dev", "test"], solve-group = "default"}
 # Test with the lowest versions allowed by the lower bounds on the dependencies
+# (`==` pins on in-house packages stay at their release)
 test-lowest = { features = ["test", "lowest"] }
 
 [feature.test.dependencies]
