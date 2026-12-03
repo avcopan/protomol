@@ -39,6 +39,9 @@ pytest-cov = ">=7.1.0"
 
 [feature.test.tasks]
 test = { cmd = "pytest", default-environment = "test" }
+# One test by its node ID relative to tests/ (e.g. test_mod.py::test_func), showing what
+# it prints, without the coverage report
+test-one = { cmd = "pytest {{ test }} -s --no-cov", args = ["test"], cwd = "tests", default-environment = "test" }
 
 # Solve to the lowest versions allowed by the dependency specs (see test-lowest above)
 [feature.lowest]
