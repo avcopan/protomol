@@ -17,6 +17,9 @@ htmlcov/
 dist/
 *.conda
 
+# uv lockfile (left by `pixi run add`; pixi.lock is the lockfile)
+uv.lock
+
 # pixi environments
 .pixi/*
 !.pixi/config.toml
