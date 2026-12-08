@@ -87,6 +87,11 @@ CASES = [
     Case("CN(N)CC", "N1lp?", "a hydrazine N"),
     Case("CC(=O)N(C)CC", "C1=N3?", "an amide N is planar; its C-N is an LS (R6)"),
     Case("CN(CC)C=C", "C4=C5:0", "an enamine N is conjugated"),
+    Case(
+        "Nc1ccccc1",
+        "C1=C2:0 C1=C6:0 C2=C3:0 C3=C4:0 C4=C5:0 C5=C6:0",
+        "an aniline N is conjugated",
+    ),
     Case("CN(CC)N=O", "N1=N4?", "a nitrosamine N is planar; its N-N is an LS"),
     Case(
         "CN(CC)[O]",

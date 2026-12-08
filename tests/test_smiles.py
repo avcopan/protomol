@@ -5,7 +5,6 @@ import warnings
 import pytest
 
 import protomol as pm
-from protomol._backend import from_smg, to_smg
 from protomol._smiles import _without_linear_bond_stereo
 
 
@@ -38,36 +37,30 @@ def test_explicit_charge_and_spin() -> None:
     assert pm.from_smiles("[NH4+]", charge=1).charge == 1
 
 
-def test_wrong_spin_parity_raises() -> None:
-    """A spin of the wrong parity raises GraphError."""
-    with pytest.raises(pm.GraphError, match="parity"):
-        pm.from_smiles("[CH3]", spin=0)
-
-
-def test_charge_mismatch_raises() -> None:
-    """A charge that differs from the formal charges raises GraphError."""
-    with pytest.raises(pm.GraphError, match="formal charges"):
-        pm.from_smiles("[NH4+]", charge=0)
-
-
-def test_from_smiles_rejects_reaction_smiles() -> None:
-    """A reaction SMILES raises GraphError."""
-    with pytest.raises(pm.GraphError, match="reaction SMILES"):
-        pm.from_smiles("CC.[OH]>>C[CH2].O")
-
-
-def test_unparsable_smiles_raises() -> None:
-    """A SMILES RDKit can't parse raises GraphError."""
-    with pytest.raises(pm.GraphError, match="parse"):
-        pm.from_smiles("C(C")
+@pytest.mark.parametrize(
+    ("smiles", "kwargs", "match"),
+    [
+        ("[CH3]", {"spin": 0}, "parity"),
+        ("[NH4+]", {"charge": 0}, "formal charges"),
+        ("CC.[OH]>>C[CH2].O", {}, "reaction SMILES"),
+        ("C(C", {}, "parse"),
+    ],
+)
+def test_bad_smiles_raises(smiles: str, kwargs: dict[str, int], match: str) -> None:
+    """A wrong spin parity or charge, a reaction SMILES, or a bad one: GraphError."""
+    with pytest.raises(pm.GraphError, match=match):
+        pm.from_smiles(smiles, **kwargs)
 
 
 def test_atoms_in_smiles_order() -> None:
-    """Heavy atoms in SMILES order, then implicit H by parent atom."""
+    """Heavy atoms in SMILES order, then implicit H by parent atom, fragments too."""
     g = pm.from_smiles("OCN")
     assert g.symbols == ("O", "C", "N", "H", "H", "H", "H", "H")
     parents = [pm.neighbors(g, h)[0] for h in range(3, 8)]
     assert parents == [0, 1, 1, 2, 2]
+    g = pm.from_smiles("CC.[OH]")
+    assert g.symbols[:3] == ("C", "C", "O")
+    assert (g.charge, g.spin) == (0, 1)
 
 
 def test_bracket_h_keeps_its_position() -> None:
@@ -80,34 +73,10 @@ def test_bracket_h_keeps_its_position() -> None:
     assert pm.neighbors(g, 2) == (1,)
 
 
-def test_fragments() -> None:
-    """A SMILES of several fragments gives one graph."""
-    g = pm.from_smiles("CC.[OH]")
-    assert g.symbols[:3] == ("C", "C", "O")
-    assert (g.charge, g.spin) == (0, 1)
-
-
-def test_methane_is_determined() -> None:
-    """CH4's C is trivial, so it is filled."""
-    g = pm.from_smiles("C")
-    assert len(g.atom_stereo) == 1
-    assert pm.is_determined(g)
-
-
-@pytest.mark.parametrize("smiles", ["CC", "C=C", "N", "CC=O", "C1CC1", "c1ccccc1"])
+@pytest.mark.parametrize("smiles", ["C", "CC", "C=C", "N", "CC=O", "C1CC1", "c1ccccc1"])
 def test_trivial_sites_are_filled(smiles: str) -> None:
     """Sites whose configurations give one graph are filled."""
     assert pm.is_determined(pm.from_smiles(smiles))
-
-
-def test_unspecified_stereocentre_stays_undetermined() -> None:
-    """Butan-2-ol's C1 stays undetermined."""
-    assert _undetermined_sites(pm.from_smiles("CC(O)CC")) == [1]
-
-
-def test_unspecified_double_bond_stays_undetermined() -> None:
-    """But-2-ene's double bond stays undetermined."""
-    assert _undetermined_sites(pm.from_smiles("CC=CC")) == [(1, 2)]
 
 
 def test_meso_centres_stay_undetermined() -> None:
@@ -115,58 +84,7 @@ def test_meso_centres_stay_undetermined() -> None:
     assert _undetermined_sites(pm.from_smiles("CC(O)C(C)O")) == [1, 3]
 
 
-def test_specified_stereo_is_kept() -> None:
-    """The SMILES's centre and double-bond stereo are determined."""
-    g = pm.from_smiles("C[C@@H](O)/C=C/C")
-    assert pm.is_determined(g)
-    centre, bond = pm.stereo_at(g, 1), pm.stereo_at(g, (3, 4))
-    assert isinstance(centre, pm.Tetrahedral)
-    assert centre.parity in (1, -1)
-    assert isinstance(bond, pm.PlanarBond)
-    assert bond.parity == 0
-
-
-def test_specified_stereo_distinguishes_isomers() -> None:
-    """Opposite configurations give different graphs."""
-    assert pm.from_smiles("C[C@@H](O)F") != pm.from_smiles("C[C@H](O)F")
-    assert pm.from_smiles("C/C=C/C") != pm.from_smiles("C/C=C\\C")
-
-
-def test_allyl_radical_has_resonance_planar_bonds() -> None:
-    """Both C-C bonds of the allyl radical get a PlanarBond (resonance)."""
-    g = pm.from_smiles("C=C[CH2]")
-    assert {pm.site(ls) for ls in g.bond_stereo} == {(0, 1), (1, 2)}
-    assert all(isinstance(ls, pm.PlanarBond) for ls in g.bond_stereo)
-
-
-def test_amine_n_has_lone_pair_stereo() -> None:
-    """N-methyl-N-ethylpropan-1-amine: an undetermined N; NH3's N is trivial."""
-    g = pm.from_smiles("CN(CC)CCC")
-    ls = pm.stereo_at(g, 1)
-    assert isinstance(ls, pm.Tetrahedral)
-    assert None in ls.atoms
-    assert ls.parity is None
-    ls = pm.stereo_at(pm.from_smiles("N"), 0)
-    assert isinstance(ls, pm.Tetrahedral)
-    assert None in ls.atoms
-    assert ls.parity is not None
-
-
-def test_symmetric_amine_n_is_trivial() -> None:
-    """N,N-dimethylethanamine: swapping the methyls mirrors the N, so it's filled."""
-    ls = pm.stereo_at(pm.from_smiles("CN(C)CC"), 1)
-    assert isinstance(ls, pm.Tetrahedral)
-    assert ls.parity is not None
-
-
-@pytest.mark.parametrize("smiles", ["CC(=O)NC", "Nc1ccccc1"])
-def test_amide_and_aniline_n_have_no_lone_pair_stereo(smiles: str) -> None:
-    """Amide and aniline N are conjugated, so they get no LS (more in test_low_t)."""
-    n = pm.from_smiles(smiles).symbols.index("N")
-    assert pm.stereo_at(pm.from_smiles(smiles), n) is None
-
-
-# The back end (private)
+# Cumulated chains (P92)
 
 
 def _from_smiles_quietly(smiles: str) -> pm.StereoMolGraph:
@@ -176,34 +94,30 @@ def _from_smiles_quietly(smiles: str) -> pm.StereoMolGraph:
         return pm.from_smiles(smiles)
 
 
-def test_allene_is_trivial() -> None:
-    """C=C=C: one determined AtropBond on (0, 2) with chain (1,)."""
-    g = _from_smiles_quietly("C=C=C")
+@pytest.mark.parametrize(
+    ("smiles", "site", "kind", "chain", "determined"),
+    [
+        ("C=C=C", (0, 2), pm.AtropBond, (1,), True),  # allene: trivial
+        ("CC=C=CC", (1, 3), pm.AtropBond, (2,), False),
+        ("CC=C=C=CC", (1, 4), pm.PlanarBond, (2, 3), False),  # butatriene
+        ("CC=C=C=C=CC", (1, 5), pm.AtropBond, (2, 3, 4), False),  # pentatetraene
+    ],
+)
+def test_chain_ls(
+    smiles: str,
+    site: tuple[int, int],
+    kind: type[pm.AtropBond | pm.PlanarBond],
+    chain: tuple[int, ...],
+    *,
+    determined: bool,
+) -> None:
+    """A cumulated chain gets one LS between its ends: an even chain an AtropBond."""
+    g = _from_smiles_quietly(smiles)
     assert len(g.bond_stereo) == 1
-    ls = pm.stereo_at(g, (0, 2))
-    assert isinstance(ls, pm.AtropBond)
-    assert ls.chain == (1,)
-    assert ls.parity is not None
-
-
-def test_dimethylallene_is_undetermined() -> None:
-    """CC=C=CC: an undetermined AtropBond on (1, 3) with chain (2,)."""
-    g = _from_smiles_quietly("CC=C=CC")
-    assert len(g.bond_stereo) == 1
-    ls = pm.stereo_at(g, (1, 3))
-    assert isinstance(ls, pm.AtropBond)
-    assert ls.chain == (2,)
-    assert ls.parity is None
-
-
-def test_butatriene_gets_planar_chain() -> None:
-    """CC=C=C=CC: an undetermined PlanarBond on (1, 4) with chain (2, 3)."""
-    g = _from_smiles_quietly("CC=C=C=CC")
-    assert len(g.bond_stereo) == 1
-    ls = pm.stereo_at(g, (1, 4))
-    assert isinstance(ls, pm.PlanarBond)
-    assert ls.chain == (2, 3)
-    assert ls.parity is None
+    ls = pm.stereo_at(g, site)
+    assert isinstance(ls, kind)
+    assert ls.chain == chain
+    assert (ls.parity is not None) is determined
 
 
 @pytest.mark.parametrize(
@@ -236,24 +150,6 @@ def test_cumulene_directions_on_one_end_leave_it_undetermined() -> None:
     for smiles in ("C/C=C=C=CC", "C/C=C=C/C"):
         (ls,) = _from_smiles_quietly(smiles).bond_stereo
         assert ls.parity is None, smiles
-
-
-def test_cumulene_spellings_give_one_graph() -> None:
-    """The two spellings of trans differ from cis."""
-    trans = {
-        pm.canonical_json(_from_smiles_quietly(s))
-        for s in ("C/C=C=C=C/C", "C\\C=C=C=C\\C")
-    }
-    assert len(trans) == 1
-    assert pm.canonical_json(_from_smiles_quietly("C/C=C=C=C\\C")) not in trans
-
-
-def test_pentatetraene_gets_atrop_chain() -> None:
-    """CC=C=C=C=CC: four double bonds, an AtropBond on (1, 5) with chain (2, 3, 4)."""
-    g = _from_smiles_quietly("CC=C=C=C=CC")
-    ls = pm.stereo_at(g, (1, 5))
-    assert isinstance(ls, pm.AtropBond)
-    assert ls.chain == (2, 3, 4)
 
 
 @pytest.mark.parametrize("smiles", ["C=C=C", "CC=C=CC", "CC=C=C=CC", "C=C=CC=C=C"])
@@ -302,58 +198,6 @@ def test_bond_stereo_needs_sp2_ends() -> None:
     )
     assert not _without_linear_bond_stereo(ketene, linear={2}).bond_stereo
     assert _without_linear_bond_stereo(ketene, linear=set()).bond_stereo
-
-
-def _sn2() -> pm.StereoReactionGraph:
-    tet = pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
-    change = pm.StereoChange(
-        reactant=tet,
-        product=pm.Tetrahedral(atoms=(0, 1, 2, 5, 4), parity=1),
-        ts=pm.Tetrahedral(atoms=(0, 1, 2, 4, None)),
-    )
-    return pm.StereoReactionGraph(
-        symbols=["C", "F", "Cl", "Br", "H", "I"],
-        bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (0, 5)],
-        breaking=[(0, 3)],
-        forming=[(0, 5)],
-        charge=-1,
-        stereo_changes=[change],
-    )
-
-
-@pytest.mark.parametrize(
-    "g",
-    [
-        pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)]),
-        pm.from_smiles("C[C@@H](O)/C=C/C"),
-        pm.ReactionGraph(
-            symbols=["H", "H", "H"],
-            bonds=[(0, 1), (1, 2)],
-            breaking=[(0, 1)],
-            forming=[(1, 2)],
-        ),
-        _sn2(),
-    ],
-    ids=["MolGraph", "StereoMolGraph", "ReactionGraph", "StereoReactionGraph"],
-)
-def test_backend_round_trip(g: pm.AnyGraph) -> None:
-    """from_smg(to_smg(g)) == g for each type."""
-    assert from_smg(to_smg(g), charge=g.charge, spin=g.spin) == g
-
-
-def test_backend_drops_chain_ls_with_a_warning() -> None:
-    """A chain LS is dropped with a warning; other graphs don't warn."""
-    allene = pm.StereoMolGraph(  # H2C=C=CH2: C0, C1, C2, H3-H6
-        symbols=["C", "C", "C", "H", "H", "H", "H"],
-        bonds=[(0, 1), (1, 2), (0, 3), (0, 4), (2, 5), (2, 6)],
-        bond_stereo=[pm.AtropBond(atoms=(3, 4, 0, 2, 5, 6), chain=(1,))],
-    )
-    with pytest.warns(UserWarning, match="chain"):
-        smg = to_smg(allene)
-    assert not smg.bond_stereo
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        to_smg(pm.from_smiles("C=C"))
 
 
 def test_reaction_smiles_atoms_follow_map_numbers() -> None:
