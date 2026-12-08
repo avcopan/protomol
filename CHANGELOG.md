@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Pins `autogeom[rd]==0.0.7` (was `autogeom==0.0.6`): RDKit is an optional extra of
+  autogeom now.
+- pydantic's lower bound is 2.11.2 (was 2.10): 2.11.0 and 2.11.1 let `from_json` accept
+  a graph with no `type`.
+
 ## [0.0.5] - 2026-12-01
 
 ### Added
