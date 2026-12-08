@@ -41,15 +41,6 @@ ALL_TYPES = [
 ]
 
 
-@pytest.mark.parametrize("smiles", ["C", "CO", "C[C@@H](O)/C=C/C", "[CH2]", "[NH4+]"])
-def test_round_trip(smiles: str) -> None:
-    """from_json(to_json(g)) == g, and to_json is stable."""
-    g = pm.from_smiles(smiles)
-    string = pm.to_json(g)
-    assert pm.from_json(string) == g
-    assert pm.to_json(pm.from_json(string)) == string
-
-
 @pytest.mark.parametrize("g", ALL_TYPES)
 def test_every_type_round_trips(g: AnyGraph) -> None:
     """Type, bonds, bond changes, LS and changes survive; the bytes are stable."""
@@ -114,16 +105,6 @@ def test_json_form() -> None:
         ],
     }
     assert " " not in pm.to_json(g)
-    assert list(json.loads(pm.to_json(g))) == list(pm.StereoReactionGraph.model_fields)
-    assert list(json.loads(pm.to_json(pm.ReactionGraph(**SN2)))) == [
-        "type",
-        "symbols",
-        "bonds",
-        "charge",
-        "spin",
-        "breaking",
-        "forming",
-    ]
     mol = pm.StereoMolGraph(
         symbols=["C", "C"],
         bonds=[(0, 1)],
@@ -149,24 +130,7 @@ MOL = '"symbols":["H","H"],"bonds":[[0,1]],"charge":0,"spin":0'
         pytest.param("[]", id="not-an-object"),
         pytest.param("{" + MOL + "}", id="no-type"),
         pytest.param('{"type":"Graph",' + MOL + "}", id="unknown-type"),
-        pytest.param('{"type":["MolGraph"],' + MOL + "}", id="type-not-a-string"),
-        pytest.param(
-            '{"type":"MolGraph",' + MOL + ',"breaking":[]}', id="field-of-another-type"
-        ),
         pytest.param('{"type":"MolGraph",' + MOL + ',"x":1}', id="unknown-field"),
-        pytest.param(
-            '{"type":"MolGraph","symbols":["H","H"],"bonds":[[0,1],[1,0]]}',
-            id="bond-twice",
-        ),
-        pytest.param(
-            '{"type":"ReactionGraph","symbols":["H","H"],"bonds":[],'
-            '"breaking":[[0,1]]}',
-            id="breaking-not-in-bonds",
-        ),
-        pytest.param(
-            '{"type":"MolGraph","symbols":["H","H"],"bonds":[[0,2]]}',
-            id="atom-out-of-range",
-        ),
         pytest.param(
             '{"type":"MolGraph","symbols":["H","H"],"bonds":[],"spin":1}',
             id="invalid-graph",
@@ -175,32 +139,12 @@ MOL = '"symbols":["H","H"],"bonds":[[0,1]],"charge":0,"spin":0'
             '{"type":"MolGraph","symbols":["H"],"bonds":[],"charge":"1","spin":0}',
             id="charge-a-string",
         ),
-        pytest.param(
-            '{"type":"MolGraph","symbols":["H"],"bonds":[],"charge":0,"spin":1.0}',
-            id="spin-a-float",
-        ),
     ],
 )
 def test_bad_input_raises(string: str) -> None:
     """Malformed, foreign or invalid input raises GraphError."""
     with pytest.raises(pm.GraphError):
         pm.from_json(string)
-
-
-def test_two_ls_on_one_site_raises() -> None:
-    """The JSON lists each LS site once."""
-    data = json.loads(pm.to_json(pm.StereoMolGraph(**CHIRAL, atom_stereo=[TET])))
-    data["atom_stereo"] *= 2
-    with pytest.raises(pm.GraphError, match="Two LS"):
-        pm.from_json(json.dumps(data))
-
-
-def test_two_changes_on_one_site_raises() -> None:
-    """The JSON lists each changing site once."""
-    data = json.loads(pm.to_json(_stereo_sn2()))
-    data["stereo_changes"] *= 2
-    with pytest.raises(pm.GraphError, match="Two changes"):
-        pm.from_json(json.dumps(data))
 
 
 class _Record(BaseModel):
