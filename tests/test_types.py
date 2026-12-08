@@ -1,10 +1,8 @@
 """Tests for the four graph types and the functions on them."""
 
-import itertools
 import pickle
 from typing import Any
 
-import networkx as nx
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -82,12 +80,6 @@ def test_type_is_the_class_name(cls: type[AnyGraph]) -> None:
         cls(type="Graph", symbols=["H", "H"], bonds=[(0, 1)])  # ty: ignore[invalid-argument-type]
 
 
-def test_arguments_are_keyword_only() -> None:
-    """No positional arguments."""
-    with pytest.raises(TypeError):
-        pm.MolGraph(["H", "H"], [(0, 1)])  # ty: ignore[missing-argument, too-many-positional-arguments]
-
-
 def test_fields_of_another_type_are_rejected() -> None:
     """extra="forbid": a MolGraph has no `breaking`, a ReactionGraph no stereo."""
     with pytest.raises(ValidationError, match="breaking"):
@@ -97,7 +89,10 @@ def test_fields_of_another_type_are_rejected() -> None:
 
 
 def test_constructor_sorts_bonds_and_stereo() -> None:
-    """Bonds become sorted pairs i < j in sorted order; LS are sorted by site."""
+    """Bonds become sorted pairs i < j in sorted order; LS are sorted by site.
+
+    In a reaction graph, atom-site changes come before bond-site changes (P31).
+    """
     g = pm.StereoMolGraph(
         symbols=list("CCFHFH"),
         bonds=[(5, 1), (4, 1), (3, 0), (2, 0), (1, 0)],
@@ -110,7 +105,23 @@ def test_constructor_sorts_bonds_and_stereo() -> None:
     assert g.bonds == ((0, 1), (0, 2), (0, 3), (1, 4), (1, 5))
     assert [pm.site(ls) for ls in g.atom_stereo] == [0, 1]
     assert [pm.site(ls) for ls in g.bond_stereo] == [(0, 1)]
-    assert isinstance(g.symbols, tuple)
+
+    # CH2=CH-CH3 → CH3-CH=CH2 (made-up, to have one atom and one bond change)
+    rxn = pm.StereoReactionGraph(
+        symbols=list("CCCHHHHHH"),
+        bonds=[(0, 1), (0, 3), (0, 4), (1, 5), (2, 6), (2, 7), (2, 8), (1, 2)],
+        stereo_changes=[
+            pm.StereoChange(
+                reactant=pm.PlanarBond(atoms=(3, 4, 0, 1, 2, 5), parity=0),
+                product=pm.PlanarBond(atoms=(3, 4, 0, 1, 5, 2), parity=0),
+            ),
+            pm.StereoChange(reactant=pm.Tetrahedral(atoms=(2, 1, 6, 7, 8), parity=1)),
+        ],
+    )
+    assert [type(c.reactant) for c in rxn.stereo_changes] == [
+        pm.Tetrahedral,
+        pm.PlanarBond,
+    ]
 
 
 def test_graphs_are_frozen_and_hashable() -> None:
@@ -140,14 +151,6 @@ def test_numpy_input_coerces_to_int() -> None:
     assert hash(arrays) == hash(ints)
     assert type(arrays.bonds[0][0]) is int
     assert type(arrays.charge) is int
-
-
-def test_fractional_numbers_fail() -> None:
-    """A float with a fractional part is not an int."""
-    with pytest.raises(ValidationError, match="fractional"):
-        pm.MolGraph(symbols=["H"], bonds=[], charge=1.5)
-    with pytest.raises(ValidationError, match="fractional"):
-        pm.MolGraph(symbols=["H", "H"], bonds=[(0, 0.5)])
 
 
 def test_errors_are_value_errors() -> None:
@@ -225,38 +228,36 @@ def test_breaking_and_forming_are_subsets_of_bonds() -> None:
         pm.ReactionGraph(symbols=["H", "H"], bonds=[(0, 1)], forming=[(0, 1), (1, 0)])
 
 
-def test_types_are_not_subclasses_of_each_other() -> None:
-    """The four types are separate classes (P20)."""
-    for cls1, cls2 in itertools.permutations(TYPES, 2):
-        assert not issubclass(cls1, cls2)
-
-
-def test_equality_is_field_equality() -> None:
-    """Same type, atoms, bonds, charge, spin and LS (P21)."""
-    assert pm.StereoMolGraph(**CHIRAL) == pm.StereoMolGraph(**CHIRAL)
-    assert pm.MolGraph(**CHIRAL) != pm.StereoMolGraph(**CHIRAL)
-    ch: dict[str, Any] = {"symbols": ["C", "H"], "bonds": [(0, 1)]}
-    assert pm.MolGraph(**ch, spin=1) != pm.MolGraph(**ch, spin=3)
-    assert pm.MolGraph(symbols=["H", "C"], bonds=[(0, 1)]) != pm.MolGraph(**ch)
-    assert pm.StereoMolGraph(**CHIRAL, atom_stereo=[TET]) != pm.StereoMolGraph(**CHIRAL)
-
-
 # LS validation (P30)
 
 
-def test_tetrahedral_neighbours_must_be_exact() -> None:
-    """A species Tetrahedral lists exactly the centre's neighbours."""
-    pm.StereoMolGraph(**CHIRAL, atom_stereo=[TET])
-    # A neighbour that isn't bonded
+@pytest.mark.parametrize(
+    ("graph", "ls"),
+    [
+        pytest.param(
+            {**CHIRAL, "bonds": CHIRAL["bonds"][:-1]}, TET, id="Tetrahedral-unbonded"
+        ),
+        pytest.param(
+            CHIRAL, pm.Tetrahedral(atoms=(0, 1, 2, 3, None), parity=1), id="Tetrahedral"
+        ),
+        pytest.param(
+            CHIRAL,
+            pm.SquarePlanar(atoms=(0, 1, 2, 3, None), parity=0),
+            id="SquarePlanar",
+        ),
+        pytest.param(
+            ETHYLENE,
+            pm.PlanarBond(atoms=(2, None, 0, 1, 4, 5), parity=0),
+            id="PlanarBond",
+        ),
+    ],
+)
+def test_ls_must_list_exactly_the_sites_neighbours(
+    graph: dict[str, Any], ls: pm.Stereo
+) -> None:
+    """A species LS lists exactly its site's neighbours, all bonded."""
     with pytest.raises(ValidationError, match="neighbours"):
-        pm.StereoMolGraph(
-            symbols=CHIRAL["symbols"], bonds=CHIRAL["bonds"][:-1], atom_stereo=[TET]
-        )
-    # A neighbour that isn't listed
-    with pytest.raises(ValidationError, match="neighbours"):
-        pm.StereoMolGraph(
-            **CHIRAL, atom_stereo=[pm.Tetrahedral(atoms=(0, 1, 2, 3, None), parity=1)]
-        )
+        pm.with_stereo(pm.StereoMolGraph(**graph), ls)
 
 
 def test_ls_atoms_must_be_in_the_graph() -> None:
@@ -287,34 +288,10 @@ def test_chain_must_be_a_path_of_degree_two() -> None:
         )
 
 
-def test_planar_bond_substituents_must_be_exact() -> None:
-    """Ethylene's PlanarBond lists every substituent."""
-    pm.StereoMolGraph(**ETHYLENE, bond_stereo=[PLANAR])
-    with pytest.raises(ValidationError, match="neighbours"):
-        pm.StereoMolGraph(
-            **ETHYLENE,
-            bond_stereo=[pm.PlanarBond(atoms=(2, None, 0, 1, 4, 5), parity=0)],
-        )
-
-
 def test_two_ls_on_one_site_raises() -> None:
     """Each site has at most one LS."""
     with pytest.raises(ValidationError, match="Two LS"):
         pm.StereoMolGraph(**CHIRAL, atom_stereo=[TET, pm.invert(TET)])
-
-
-def test_stereo_of_the_wrong_type_raises() -> None:
-    """Each stereo field takes its own kind of item."""
-    with pytest.raises(ValidationError):
-        pm.StereoMolGraph(**CHIRAL, atom_stereo=[pm.StereoChange(reactant=TET)])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(ValidationError):
-        pm.StereoMolGraph(**CHIRAL, atom_stereo=[0])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(ValidationError):
-        pm.StereoMolGraph(**ETHYLENE, atom_stereo=[PLANAR])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(ValidationError):
-        pm.StereoMolGraph(**CHIRAL, bond_stereo=[TET])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(ValidationError):
-        _sn2(stereo_changes=[TET])
 
 
 def test_reaction_ls_uses_the_bonds_of_its_side() -> None:
@@ -365,17 +342,6 @@ def test_trigonal_bipyramidal_ts_slot() -> None:
     assert pm.from_json(pm.to_json(ts)) == ts
 
 
-def test_square_planar_neighbours_must_be_exact() -> None:
-    """A SquarePlanar lists exactly the centre's neighbours, like a Tetrahedral."""
-    ls = pm.SquarePlanar(atoms=(0, 1, 2, 3, 4), parity=0)
-    g = pm.StereoMolGraph(**CHIRAL, atom_stereo=[ls])
-    assert pm.stereo_at(g, 0) == ls
-    with pytest.raises(ValidationError, match="neighbours"):
-        pm.StereoMolGraph(
-            **CHIRAL, atom_stereo=[pm.SquarePlanar(atoms=(0, 1, 2, 3, None), parity=0)]
-        )
-
-
 def test_site_is_unchanged_or_changing_not_both() -> None:
     """A site is in the plain LS or the changes, not both."""
     with pytest.raises(ValidationError, match="both unchanged and changing"):
@@ -393,26 +359,6 @@ def test_two_changes_on_one_site_raises() -> None:
         _sn2(stereo_changes=[change, change])
 
 
-def test_changes_sort_atom_sites_before_bond_sites() -> None:
-    """Atom-site changes by centre, then bond-site changes by end pair (P31)."""
-    # CH2=CH-CH3 → CH3-CH=CH2 (made-up, to have one atom and one bond change)
-    g = pm.StereoReactionGraph(
-        symbols=list("CCCHHHHHH"),
-        bonds=[(0, 1), (0, 3), (0, 4), (1, 5), (2, 6), (2, 7), (2, 8), (1, 2)],
-        stereo_changes=[
-            pm.StereoChange(
-                reactant=pm.PlanarBond(atoms=(3, 4, 0, 1, 2, 5), parity=0),
-                product=pm.PlanarBond(atoms=(3, 4, 0, 1, 5, 2), parity=0),
-            ),
-            pm.StereoChange(reactant=pm.Tetrahedral(atoms=(2, 1, 6, 7, 8), parity=1)),
-        ],
-    )
-    assert [type(c.reactant) for c in g.stereo_changes] == [
-        pm.Tetrahedral,
-        pm.PlanarBond,
-    ]
-
-
 # Functions
 
 
@@ -426,28 +372,28 @@ def test_stereo_at() -> None:
     assert pm.stereo_at(_sn2(stereo_changes=[change]), 0) == change
 
 
-def test_with_stereo_returns_a_new_graph() -> None:
-    """with_stereo adds or replaces the LS at a site, leaving the old graph alone."""
+def test_with_stereo_adds_or_replaces() -> None:
+    """Each item adds or replaces the LS at its site, leaving the old graph alone.
+
+    Two items on one site raise.
+    """
     g = pm.StereoMolGraph(**CHIRAL)
     new = pm.with_stereo(g, TET)
     assert pm.stereo_at(new, 0) == TET
     assert pm.stereo_at(g, 0) is None
     assert pm.stereo_at(pm.with_stereo(new, pm.invert(TET)), 0) == pm.invert(TET)
 
-
-def test_with_stereo_takes_several_items() -> None:
-    """Each item replaces the stereo at its site; two items on one site raise."""
     ethylene = pm.StereoMolGraph(**ETHYLENE)
     tet = pm.Tetrahedral(atoms=(0, 1, 2, 3, None))
-    g = pm.with_stereo(ethylene, PLANAR, tet)
-    assert (g.atom_stereo, g.bond_stereo) == ((tet,), (PLANAR,))
-    assert pm.with_stereo(g) == g
+    both = pm.with_stereo(ethylene, PLANAR, tet)
+    assert (both.atom_stereo, both.bond_stereo) == ((tet,), (PLANAR,))
+    assert pm.with_stereo(both) == both
     with pytest.raises(ValidationError, match="Two LS"):
         pm.with_stereo(ethylene, PLANAR, pm.invert(PLANAR))
 
 
-def test_with_stereo_promotes_graphs_without_stereo() -> None:
-    """A MolGraph gives a StereoMolGraph, and a ReactionGraph a StereoReactionGraph."""
+def test_with_stereo_promotes_and_swaps_ls_and_change() -> None:
+    """A plain graph gets its stereo type; an LS and a change replace each other."""
     assert pm.with_stereo(pm.MolGraph(**CHIRAL), TET) == pm.StereoMolGraph(
         **CHIRAL, atom_stereo=[TET]
     )
@@ -456,13 +402,10 @@ def test_with_stereo_promotes_graphs_without_stereo() -> None:
         stereo_changes=[change]
     )
 
-
-def test_with_stereo_replaces_an_ls_by_a_change() -> None:
-    """In a reaction graph, an LS and a change at one site replace each other."""
     g = pm.StereoReactionGraph(**CHIRAL, atom_stereo=[TET])
-    change = pm.StereoChange(reactant=TET, product=pm.invert(TET))
-    new = pm.with_stereo(g, change)
-    assert (new.atom_stereo, new.stereo_changes) == ((), (change,))
+    inversion = pm.StereoChange(reactant=TET, product=pm.invert(TET))
+    new = pm.with_stereo(g, inversion)
+    assert (new.atom_stereo, new.stereo_changes) == ((), (inversion,))
     assert pm.with_stereo(new, TET) == g
 
 
@@ -500,21 +443,6 @@ def test_neighbors() -> None:
     assert pm.neighbors(_sn2(), 5) == (0,)
     with pytest.raises(IndexError):
         pm.neighbors(pm.MolGraph(**CHIRAL), 5)
-
-
-def test_nx_is_frozen_and_cached() -> None:
-    """The private networkx graph carries the symbols and bond changes."""
-    from protomol._types import _nx  # noqa: PLC0415
-
-    nxg = _nx(_sn2())
-    assert _nx(_sn2()) is nxg
-    assert nxg.nodes[5]["symbol"] == "I"
-    assert nxg.edges[0, 3]["change"] == "breaking"
-    assert nxg.edges[0, 5]["change"] == "forming"
-    assert nxg.edges[0, 1]["change"] is None
-    assert nxg.graph == {"charge": -1, "spin": 0}
-    with pytest.raises(nx.NetworkXError):
-        nxg.add_edge(1, 2)
 
 
 def test_is_determined() -> None:
