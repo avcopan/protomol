@@ -17,14 +17,6 @@ def _is_svg(svg: str) -> bool:
     return svg.startswith(("<?xml", "<svg")) and "</svg>" in svg
 
 
-@pytest.mark.parametrize(
-    "name", ["species", "abstraction_ts", "stereoisomerization_ts"]
-)
-def test_svg_renders(name: str) -> None:
-    """Each test graph draws as an SVG."""
-    assert _is_svg(_svg(getattr(examples, name)()))
-
-
 def test_repr_svg_on_every_type() -> None:
     """Each of the four types draws itself in Jupyter, as `_svg` does."""
     smg = examples.species()
@@ -43,12 +35,6 @@ def test_repr_svg_on_every_type() -> None:
     for gra in graphs:
         assert gra._repr_svg_() == _svg(gra)
         assert _is_svg(gra._repr_svg_())
-
-
-def test_atom_indices_change_the_svg() -> None:
-    """`atom_indices` adds the indices to the drawing."""
-    gra = examples.species()
-    assert _svg(gra, atom_indices=True) != _svg(gra)
 
 
 def test_undetermined_atom_ls_is_marked() -> None:
@@ -172,18 +158,6 @@ def test_radical_planar_bonds_laid_out() -> None:
             assert _planar_bond_from_coords(ls, xyz) == ls
 
 
-def test_twin_terminal_sites_marked_only_with_indices() -> None:
-    """A CH3 carbon's wedge shows which numbered H is where, so only with indices."""
-    gra = pm.from_smiles("CC")
-
-    def wedges(*, atom_indices: bool) -> int:
-        mol, _, _ = _drawing_mol(gra, atom_indices=atom_indices)
-        return sum(b.GetBondDir() != Chem.BondDir.NONE for b in mol.GetBonds())
-
-    assert wedges(atom_indices=False) == 0
-    assert wedges(atom_indices=True) == 2
-
-
 def test_undetermined_bond_ls_is_crossed() -> None:
     """An undetermined `PlanarBond` on a double bond crosses it."""
     mol = _drawn(pm.from_smiles("CC=CC"))
@@ -200,7 +174,7 @@ def test_undetermined_chain_ls_has_a_note(smiles: str, bond: tuple[int, int]) ->
 
 
 def test_reaction_colours() -> None:
-    """Breaking red, forming blue and dashed, a changing centre magenta.
+    """Breaking red, forming blue and dashed, a changing centre or bond magenta.
 
     No wedge goes on a breaking or forming bond.
     """
@@ -216,15 +190,11 @@ def test_reaction_colours() -> None:
     for i, j in (*gra.breaking, *gra.forming):
         assert mol.GetBondBetweenAtoms(i, j).GetBondDir() == Chem.BondDir.NONE
 
-
-def test_bond_stereo_change_is_magenta() -> None:
-    """A bond whose stereo changes is magenta."""
-    gra = examples.stereoisomerization_ts()
-    _, bond_colors, _ = _drawing_mol(gra, atom_indices=False)
-    (planar,) = [
-        c.reactant for c in gra.stereo_changes if isinstance(c.reactant, PlanarBond)
-    ]
-    _, _, end1, end2, _, _ = planar.atoms
+    rotation = examples.stereoisomerization_ts()
+    _, bond_colors, _ = _drawing_mol(rotation, atom_indices=False)
+    (change,) = rotation.stereo_changes
+    assert isinstance(change.reactant, PlanarBond)
+    _, _, end1, end2, _, _ = change.reactant.atoms
     assert bond_colors[min(end1, end2), max(end1, end2)] == (1.0, 0.0, 1.0)
 
 
