@@ -25,7 +25,7 @@ import pytest
 import protomol as pm
 from protomol._types import neighbors
 
-from .ts_points import FIXTURE_NAMES, ts_graph
+from .ts_points import FIXTURE_PARAMS, ts_graph
 
 
 @dataclass(frozen=True)
@@ -294,6 +294,7 @@ def test_from_smiles_sites(case: Case) -> None:
 
 
 @pytest.mark.parametrize("case", _params(CASES, PENDING_GEOMETRY))
+@pytest.mark.slow  # embeds each case: CI runs it
 def test_from_geometry_sites(case: Case) -> None:
     """`from_geometry(embed(g))` has the sites of `g`, and its determined parities."""
     gra = pm.from_smiles(case.smiles)
@@ -323,6 +324,7 @@ def test_low_t_from_smiles(case: Case) -> None:
 
 
 @pytest.mark.parametrize("case", _params(CASES, {}))
+@pytest.mark.slow  # embeds each case: CI runs it
 def test_low_t_from_geometry(case: Case) -> None:
     """`low_t` leaves `from_geometry`'s graph as it is."""
     back = pm.from_geometry(pm.embed(pm.from_smiles(case.smiles)))
@@ -386,6 +388,7 @@ def test_low_t_reaction_drops_a_slot() -> None:
 
 
 @pytest.mark.parametrize("case", _params(CASES, {}))
+@pytest.mark.slow  # embeds each case: CI runs it
 def test_parities_from_geometry(case: Case) -> None:
     """A plain graph's `low_t` sites, filled from a geometry, give `from_geometry`'s."""
     geo = pm.embed(pm.from_smiles(case.smiles))
@@ -462,7 +465,7 @@ def test_p94_given_parity_kept() -> None:
 
 
 @pytest.mark.filterwarnings("ignore:No TS-slot rule")
-@pytest.mark.parametrize("name", FIXTURE_NAMES)
+@pytest.mark.parametrize("name", FIXTURE_PARAMS)
 def test_low_t_reaction_idempotent_and_relabel_invariant(name: str) -> None:
     """low_t(low_t(g)) == low_t(g); 5 random relabellings give one canonical form."""
     g = ts_graph(name)

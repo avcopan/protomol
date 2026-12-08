@@ -32,6 +32,12 @@ CHAIN_CASES = [
     ("CC(C)=C=C=CC", False, False),  # 2-methylhexa-2,3,4-triene
     ("C[C@H](O)C=C=CC", True, True),  # a centre and an axis: diastereomers
 ]
+# The canonical-form and mirror-image sweeps over CHAIN_CASES, with the slowest case
+# (tetramethylallene, a few seconds) left to CI
+CHAIN_PARAMS = [
+    pytest.param(*case, marks=[pytest.mark.slow] if case[0] == "CC(C)=C=C(C)C" else [])
+    for case in CHAIN_CASES
+]
 
 
 def chain_configurations(smiles: str) -> tuple[Graph, Graph]:

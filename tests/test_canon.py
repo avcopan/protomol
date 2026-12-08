@@ -13,7 +13,7 @@ import pytest
 import protomol as pm
 from protomol._backend import canon_numbering
 
-from .test_compare import CHAIN_CASES, chain_configurations
+from .test_compare import CHAIN_PARAMS, chain_configurations
 
 # A union: canonical_form, canonical_json and relabel take one (P59)
 type Graph = pm.AnyGraph
@@ -80,7 +80,7 @@ def test_graphs_without_chains_get_the_back_ends_numbering(name: str) -> None:
     assert pm.canonical_form(gra)[1] == canon_numbering(gra)
 
 
-@pytest.mark.parametrize(("smiles", "two", "chiral"), CHAIN_CASES)
+@pytest.mark.parametrize(("smiles", "two", "chiral"), CHAIN_PARAMS)
 def test_chain_ls_canonical_json(smiles: str, two: bool, chiral: bool) -> None:  # noqa: FBT001
     """Verify: one JSON per configuration under relabelling; two iff distinct (P92)."""
     del chiral

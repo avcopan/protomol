@@ -16,7 +16,7 @@ from protomol._geometry import _ls_from_coords
 from protomol._ts import _is_open_by_rule
 from protomol._types import _site
 
-from .ts_points import FIXTURE_NAMES, ts_geometry, ts_graph
+from .ts_points import FIXTURE_PARAMS, ts_geometry, ts_graph
 
 SPECIES_SMILES = r"C[C@@H](O)/C=C/C"  # pm.examples.species()
 
@@ -445,7 +445,7 @@ def _moved(geo: ag.Geometry, xyz: np.ndarray, symbols: list[str]) -> ag.Geometry
 
 
 @pytest.mark.filterwarnings("ignore:No TS-slot rule")
-@pytest.mark.parametrize("name", FIXTURE_NAMES)
+@pytest.mark.parametrize("name", FIXTURE_PARAMS)
 def test_ts_value_invariant(name: str) -> None:
     """Reverse, 5 relabellings, and reflection (giving the enantiomer's value)."""
     g, geo = ts_graph(name), ts_geometry(name)
@@ -471,7 +471,7 @@ NOT_BY_RULE = {"MR_683439_0": {(0, 5)}}
 
 
 @pytest.mark.filterwarnings("ignore:No TS-slot rule")
-@pytest.mark.parametrize("name", FIXTURE_NAMES)
+@pytest.mark.parametrize("name", FIXTURE_PARAMS)
 def test_ts_complete_apart_from_open_by_rule(name: str) -> None:
     """Every open slot is open by rule (a bifurcation, a swap's inversion, no rule)."""
     srg = pm.with_parities(pm.low_t(ts_graph(name)), ts_geometry(name))

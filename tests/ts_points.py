@@ -9,6 +9,7 @@ from functools import cache
 from pathlib import Path
 
 import autogeom as ag
+import pytest
 
 import protomol as pm
 
@@ -21,6 +22,11 @@ def _points() -> dict[str, dict]:
 
 
 FIXTURE_NAMES = tuple(_points())
+# The fixture's points for a sweep: the commit hook runs MR_3080_0, CI all of them
+FIXTURE_PARAMS = [
+    pytest.param(name, marks=[] if name == "MR_3080_0" else [pytest.mark.slow])
+    for name in FIXTURE_NAMES
+]
 
 
 def ts_graph(name: str) -> pm.ReactionGraph:
