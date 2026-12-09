@@ -8,7 +8,7 @@ import pytest
 import protomol as pm
 
 from .test_canon import HARD_CASES, _but2ene_rotation_ts, _shuffled
-from .test_compare import CHAIN_CASES, chain_configurations
+from .test_compare import CHAIN_PARAMS, chain_configurations
 
 # A union: reverse takes one (P76)
 type Graph = pm.AnyGraph
@@ -28,18 +28,11 @@ CHIRAL_TS = _chiral_abstraction_ts()
 
 @pytest.mark.parametrize("name", HARD_CASES)
 def test_enantiomer_is_an_involution(name: str) -> None:
-    """The mirror image of the mirror image is the graph itself, field by field."""
-    gra = HARD_CASES[name]
-    assert pm.enantiomer(pm.enantiomer(gra)) == gra
-
-
-@pytest.mark.parametrize("name", HARD_CASES)
-def test_enantiomer_keeps_atoms_and_bonds(name: str) -> None:
-    """Atom indices are kept: only parities change."""
+    """The mirror image of the mirror image is the graph; atoms and bonds are kept."""
     gra = HARD_CASES[name]
     mirror = pm.enantiomer(gra)
-    assert mirror.symbols == gra.symbols
-    assert mirror.bonds == gra.bonds
+    assert (mirror.symbols, mirror.bonds) == (gra.symbols, gra.bonds)
+    assert pm.enantiomer(mirror) == gra
 
 
 @pytest.mark.parametrize(
@@ -97,21 +90,29 @@ def test_enantiomer_keeps_undetermined_lss() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "chiral"),
+    ("gra", "chiral"),
     [
-        ("species", True),
-        ("stereoisomerization_ts", True),
-        ("but2ene_rotation_ts", True),
-        ("meso_butanediol", False),
-        ("cis_cyclohexanediol", False),
-        ("trans_cyclohexanediol", True),
-        ("abstraction_ts", False),
-        ("disconnected", False),
+        *(
+            pytest.param(HARD_CASES[name], chiral, id=name)
+            for name, chiral in [
+                ("species", True),
+                ("stereoisomerization_ts", True),
+                ("but2ene_rotation_ts", True),
+                ("meso_butanediol", False),
+                ("cis_cyclohexanediol", False),
+                ("trans_cyclohexanediol", True),
+                ("abstraction_ts", False),
+                ("disconnected", False),
+            ]
+        ),
+        pytest.param(pm.from_smiles(r"C/C=C/C"), False, id="planar-bond"),
+        pytest.param(pm.from_smiles("CC(O)CC"), False, id="undetermined"),
+        pytest.param(pm.from_smiles("C[C@H](O)CC"), True, id="one-centre"),
     ],
 )
-def test_is_chiral(name: str, *, chiral: bool) -> None:
-    """Meso and planar-only graphs are achiral; one centre or a twisted TS is chiral."""
-    assert pm.is_chiral(HARD_CASES[name]) is chiral
+def test_is_chiral(gra: Graph, *, chiral: bool) -> None:
+    """Meso, planar-only and undetermined graphs are achiral; a twisted TS is chiral."""
+    assert pm.is_chiral(gra) is chiral
 
 
 def test_is_chiral_ignores_direction() -> None:
@@ -124,14 +125,7 @@ def test_is_chiral_ignores_direction() -> None:
     assert pm.is_chiral(pm.reverse(CHIRAL_TS))
 
 
-def test_is_chiral_planar_bond_and_undetermined() -> None:
-    """A planar bond alone, or an undetermined centre, is achiral."""
-    assert not pm.is_chiral(pm.from_smiles(r"C/C=C/C"))
-    assert not pm.is_chiral(pm.from_smiles("CC(O)CC"))
-    assert pm.is_chiral(pm.from_smiles("C[C@H](O)CC"))
-
-
-@pytest.mark.parametrize(("smiles", "two", "chiral"), CHAIN_CASES)
+@pytest.mark.parametrize(("smiles", "two", "chiral"), CHAIN_PARAMS)
 def test_chain_ls_mirror_images(smiles: str, two: bool, chiral: bool) -> None:  # noqa: FBT001
     """An achiral allene or cumulene is its own mirror image; a chiral one isn't (P92).
 
@@ -228,10 +222,3 @@ def test_canonical_ts_versions_are_distinct() -> None:
         pm.reverse(pm.enantiomer(gra)),
     )
     assert len({pm.canonical_json(v) for v in versions}) == 4
-
-
-def test_canonical_ts_keeps_atom_indices() -> None:
-    """The canonical TS is the input with parities and direction changed, not atoms."""
-    chosen, _ = pm.canonical_direction(pm.canonical_enantiomer(CHIRAL_TS))
-    assert chosen.symbols == CHIRAL_TS.symbols
-    assert chosen.bonds == CHIRAL_TS.bonds

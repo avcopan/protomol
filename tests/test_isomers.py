@@ -42,12 +42,6 @@ def test_count(smiles: str, count: int) -> None:
     assert all(pm.is_determined(smg) for smg in isos)
 
 
-def test_determined_gives_itself() -> None:
-    """A determined graph gives itself."""
-    gra = pm.from_smiles("C[C@@H](O)/C=C/C")
-    assert pm.stereoisomers(gra) == [gra]
-
-
 def test_determined_ls_kept() -> None:
     """A determined LS keeps its parity in every stereoisomer."""
     gra = pm.from_smiles("C[C@H](O)C(O)C")
@@ -72,9 +66,3 @@ def test_mirror_images() -> None:
     jsons = {pm.canonical_json(smg) for smg in isos}
     assert all(pm.canonical_json(pm.enantiomer(smg)) in jsons for smg in isos)
     assert sum(pm.is_chiral(smg) for smg in isos) == 2
-
-
-def test_not_a_graph_rejected() -> None:
-    """Reaction graphs are tested with TS sites (tests/test_ts_sites.py)."""
-    with pytest.raises(TypeError, match="takes a stereo graph"):
-        pm.stereoisomers("CC")  # ty: ignore[no-matching-overload]

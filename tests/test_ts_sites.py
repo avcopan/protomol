@@ -1,4 +1,4 @@
-"""Tests for TS sites (P67-P74): the reacting core, the `ts` slots, the test reactions.
+"""Tests for TS sites (P67-P74): the `ts` slots of the test reactions, through `low_t`.
 
 The reactions and their expected TS graphs are the tables of the TS-sites guide
 (protomol's planning repo, `guides/2026-11-25-ts-sites.md`); atom indices are those of
@@ -8,53 +8,25 @@ The reactions and their expected TS graphs are the tables of the TS-sites guide
 import pytest
 
 import protomol as pm
-from protomol._ts import (
-    _is_open_by_rule,
-    _reacting_core,
-    _ts_sites,
-    _undetermined,
-    _with_ts_slots,
-)
+from protomol._ts import _is_open_by_rule, _undetermined
 
 from .ts_points import ts_graph
 
 
 def _channels(rct: str, prd: str) -> list[pm.StereoReactionGraph]:
-    """The `ts_graphs` channels with the `ts` slots the rules allow, one graph each.
-
-    `ts_graphs` leaves the slots empty (P84); this is what it gave before, and what
-    `stereoisomers(low_t(ch))` gives for a channel whose sides are determined.
-    """
-    return _with_slots(pm.ts_graphs(pm.from_smiles(rct), pm.from_smiles(prd)))
+    """The TSs of the `ts_graphs` channels, one graph per allowed `ts` slot (P84)."""
+    return _tss(pm.ts_graphs(pm.from_smiles(rct), pm.from_smiles(prd)))
 
 
-def _with_slots(
-    channels: list[pm.StereoReactionGraph],
-) -> list[pm.StereoReactionGraph]:
-    return [g for ch in channels for g in _with_ts_slots(ch)]
+def _open_channels(rct: str, prd: str) -> list[pm.StereoReactionGraph]:
+    """The `ts_graphs` channels with their `ts` slots set, open sites left open."""
+    return [
+        pm.low_t(ch) for ch in pm.ts_graphs(pm.from_smiles(rct), pm.from_smiles(prd))
+    ]
 
 
-@pytest.mark.parametrize(
-    ("rct", "prd", "core", "sites"),
-    [
-        # 1: SN2, C0 attacked by I2 with Br1 leaving
-        ("CBr.[I-]", "CI.[Br-]", {0, 1, 2}, (0,)),
-        # 3: rotation about C1=C2, no bond change: the bond's ends. The allyl
-        # C0-C1 bond's trivial PlanarBond (unchanged) has an end in the core too
-        (r"[CH2]/C=C\C", r"[CH2]/C=C/C", {1, 2}, ((0, 1), (1, 2))),
-        # 5: H8 abstracted from C1 by O4
-        ("CCCC.[OH]", "C[CH]CC.O", {1, 4, 8}, (1,)),
-        # 8: OH adds to C1 of the C1=C2 stereo bond: the centre and the bond
-        ("C/C=C/C.[OH]", "CC(O)[CH]C", {1, 4}, (1, (1, 2))),
-    ],
-)
-def test_reacting_core(rct: str, prd: str, core: set[int], sites: tuple) -> None:
-    """The core is the atoms of the changing bonds, else the changing site's atoms."""
-    for srg in _channels(rct, prd):
-        assert _reacting_core(srg) == core
-        plain = core if srg.breaking or srg.forming else set()
-        assert _reacting_core(pm.without_stereo(srg)) == plain
-        assert _ts_sites(srg) == sites
+def _tss(channels: list[pm.StereoReactionGraph]) -> list[pm.StereoReactionGraph]:
+    return [g for ch in channels for g in pm.stereoisomers(pm.low_t(ch))]
 
 
 def _change(
@@ -81,7 +53,7 @@ def _product(srg: pm.StereoReactionGraph, site: int | tuple[int, int]) -> pm.Ste
 
 def _reverse_is_a_channel(srg: pm.StereoReactionGraph) -> bool:
     """The reverse search finds the reverse TS, ts slots included (P81)."""
-    back = _with_slots(pm.ts_graphs(pm.products(srg), pm.reactants(srg)))
+    back = _tss(pm.ts_graphs(pm.products(srg), pm.reactants(srg)))
     return any(pm.isomorphism(b, pm.reverse(srg)) is not None for b in back)
 
 
@@ -241,7 +213,7 @@ def test_constructor_does_not_infer() -> None:
 
 def test_stereoisomers_bifurcation() -> None:
     """2: two channels (one per product), one transition_state (P74)."""
-    (srg,) = _channels("CC#CF.[OH]", "CC(O)=[C]F")  # the product left open
+    (srg,) = _open_channels("CC#CF.[OH]", "CC(O)=[C]F")  # the product left open
     for g in (srg, pm.low_t(pm.without_stereo(srg))):
         channels = pm.stereoisomers(g)
         assert len(channels) == 2
@@ -265,7 +237,7 @@ def test_stereoisomers_rotation() -> None:
 
 def test_stereoisomers_sn2() -> None:
     """1: an open centre gives backside and frontside, each with its mirror image."""
-    (srg,) = _channels("FC(Cl)Br.[I-]", "FC(Cl)I.[Br-]")
+    (srg,) = _open_channels("FC(Cl)Br.[I-]", "FC(Cl)I.[Br-]")
     isos = pm.stereoisomers(srg)
     kinds = sorted(_ts(g, 1).kind for g in isos)
     assert kinds == ["Tetrahedral"] * 2 + ["TrigonalBipyramidal"] * 2
@@ -305,9 +277,9 @@ def _vinylic(prd: str) -> pm.StereoReactionGraph:
 
 def test_bond_end_swap_retention_slot() -> None:
     """F/C=C/Cl + Br- -> F/C=C/Br + Cl-: the PlanarBond with None at the swap."""
-    (srg,) = _with_ts_slots(_vinylic("F/C=C/Br.[Cl-]"))
+    srg = pm.low_t(_vinylic("F/C=C/Br.[Cl-]"))
     assert _ts(srg, (1, 2)) == pm.PlanarBond(atoms=(None, 6, 2, 1, 5, 0), parity=0)
-    (rev,) = _with_ts_slots(pm.reverse(_vinylic("F/C=C/Br.[Cl-]")))
+    rev = pm.low_t(pm.reverse(_vinylic("F/C=C/Br.[Cl-]")))
     assert _ts(rev, (1, 2)) == _ts(srg, (1, 2))
     # A side undetermined: the same LS, undetermined
     change = _change(srg, (1, 2))
@@ -318,7 +290,7 @@ def test_bond_end_swap_retention_slot() -> None:
             reactant=change.reactant, product=_undetermined(change.product)
         ),
     )
-    (opened,) = _with_ts_slots(open_side)
+    opened = pm.low_t(open_side)
     assert _ts(opened, (1, 2)) == _undetermined(_ts(srg, (1, 2)))
 
 
@@ -326,11 +298,11 @@ def test_bond_end_swap_other_is_open_by_rule() -> None:
     """An in-plane inversion at a bond end: the fallback, open by rule."""
     channel = _vinylic(r"F/C=C\Br.[Cl-]")
     with pytest.warns(UserWarning, match="No TS-slot rule"):
-        (srg,) = _with_ts_slots(channel)
+        srg = pm.low_t(channel)
     slot = _ts(srg, (1, 2))
     assert slot == pm.PlanarBond(atoms=(None, 6, 2, 1, 0, 5), parity=None)
     with pytest.warns(UserWarning, match="No TS-slot rule"):
-        (rev,) = _with_ts_slots(pm.reverse(channel))
+        rev = pm.low_t(pm.reverse(channel))
     assert _ts(rev, (1, 2)) == slot
     assert _is_open_by_rule(_change(srg, (1, 2)), srg)
 
