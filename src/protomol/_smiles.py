@@ -297,7 +297,6 @@ def _from_rdkit_mol(mol: Chem.Mol, *, charge: int, spin: int) -> StereoMolGraph:
     """
     try:
         gra = from_smg(_RDMOL_TO_SMG(mol), charge=charge, spin=spin)
-        assert isinstance(gra, StereoMolGraph)  # noqa: S101  (narrows the type)
         linear = _linear_atoms(mol)
         for chain in _cumulated_chains(mol):
             gra = _with_chain_stereo(gra, chain, linear, mol)

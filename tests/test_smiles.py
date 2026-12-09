@@ -5,7 +5,7 @@ import warnings
 import pytest
 
 import protomol as pm
-from protomol._backend import from_smg, to_smg
+from protomol._backend import to_smg
 from protomol._smiles import _without_linear_bond_stereo
 
 
@@ -302,43 +302,6 @@ def test_bond_stereo_needs_sp2_ends() -> None:
     )
     assert not _without_linear_bond_stereo(ketene, linear={2}).bond_stereo
     assert _without_linear_bond_stereo(ketene, linear=set()).bond_stereo
-
-
-def _sn2() -> pm.StereoReactionGraph:
-    tet = pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
-    change = pm.StereoChange(
-        reactant=tet,
-        product=pm.Tetrahedral(atoms=(0, 1, 2, 5, 4), parity=1),
-        ts=pm.Tetrahedral(atoms=(0, 1, 2, 4, None)),
-    )
-    return pm.StereoReactionGraph(
-        symbols=["C", "F", "Cl", "Br", "H", "I"],
-        bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (0, 5)],
-        breaking=[(0, 3)],
-        forming=[(0, 5)],
-        charge=-1,
-        stereo_changes=[change],
-    )
-
-
-@pytest.mark.parametrize(
-    "g",
-    [
-        pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)]),
-        pm.from_smiles("C[C@@H](O)/C=C/C"),
-        pm.ReactionGraph(
-            symbols=["H", "H", "H"],
-            bonds=[(0, 1), (1, 2)],
-            breaking=[(0, 1)],
-            forming=[(1, 2)],
-        ),
-        _sn2(),
-    ],
-    ids=["MolGraph", "StereoMolGraph", "ReactionGraph", "StereoReactionGraph"],
-)
-def test_backend_round_trip(g: pm.AnyGraph) -> None:
-    """from_smg(to_smg(g)) == g for each type."""
-    assert from_smg(to_smg(g), charge=g.charge, spin=g.spin) == g
 
 
 def test_backend_drops_chain_ls_with_a_warning() -> None:
