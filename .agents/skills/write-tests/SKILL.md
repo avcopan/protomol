@@ -57,6 +57,9 @@ In order of preference:
 1. **An invariant or relation** that must hold: a result unchanged when atoms are renumbered,
    a symmetry, a conservation law, idempotence (`canonical(canonical(x)) == canonical(x)`),
    agreement with a limiting case or with a second route to the same quantity.
+   When the output is indexed by the input (one row per input temperature, atom or species),
+   assert that the output's index matches the input's, and name the test for it
+   (`test_decode_temperatures_match_the_input_temperatures`).
 2. **A known value from an independent source**: a worked example, the literature, another
    program's output, a hand calculation. Say where it comes from in the docstring.
 
@@ -128,6 +131,8 @@ prints, needs no network and no file outside the repository, and never uses
 - Name a test for the behavior it checks, as a phrase starting with the thing tested:
   `test_smiles_parser_keeps_stereo`, not `test_parse`, `test__parse` or
   `test_parse_works`.
+- Name what is checked, not a vague noun: `test_decode_matches_mess_output`, not
+  `test_decode_returns_the_table`.
 - Collapse tests that differ only in inputs and expected outputs with
   `@pytest.mark.parametrize`.
 - Shared inputs are module-level constants, built once and never mutated. Use a fixture only

@@ -6,6 +6,11 @@ These conventions go beyond what Ruff and ty enforce.
 Follow them when writing or reviewing Python code here.
 To settle a new one, agree on it with the user, then add it to this file in the copier-pixi-python template, so that every project gets it.
 
+## Imports
+
+Import from inside the package with relative imports (`from .codec import Codec`, `from ..native import NativeOutput`).
+Tests, which are outside the package, use absolute ones.
+
 ## Item order in a module
 
 Put the most important code first, so the file reads top-down:
