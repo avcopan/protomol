@@ -309,19 +309,8 @@ def test_bond_end_swap_other_is_open_by_rule() -> None:
 
 def test_fallback_is_direction_free() -> None:
     """No rule covers a change with an atom on both bond ends: same slot reversed."""
-    # Atom 5 bonds to both ends of C4-C6 in the product (a 3-ring on the bond).
-    # MR_683439_0 with its N6 made a CH: only a ring C=C keeps a bond LS there
-    rgd1 = ts_graph("MR_683439_0")
-    symbols = [*rgd1.symbols, "H"]
-    symbols[6] = "C"
-    g = pm.ReactionGraph(
-        symbols=symbols,
-        bonds=[*rgd1.bonds, (6, 14)],
-        breaking=rgd1.breaking,
-        forming=rgd1.forming,
-        charge=0,
-        spin=0,
-    )
+    # Atom 5 bonds to both ends of C4-C6 in the product (a 3-ring on the bond)
+    g = ts_graph("MR_683439_0")
     with pytest.warns(UserWarning, match="No TS-slot rule"):
         fwd = pm.low_t(g)
     with pytest.warns(UserWarning, match="No TS-slot rule"):
@@ -333,4 +322,4 @@ def test_fallback_is_direction_free() -> None:
         a for a in change.reactant.atoms if a is not None
     } == set()
     assert _ts(fwd, (4, 6)) == _ts(rev, (4, 6))
-    assert _ts(fwd, (4, 6)) == pm.PlanarBond(atoms=(None, 13, 4, 6, None, 14))
+    assert _ts(fwd, (4, 6)) == pm.PlanarBond(atoms=(None, None, 6, 4, None, 13))

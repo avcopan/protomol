@@ -10,8 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - In the low-T scheme, an N in a three-membered ring is a stereocentre even where RDKit
   calls the ring aromatic (oxadiaziridine), and a bond of a three-membered ring gets a
-  bond LS only if it is a C=C. The oxadiaziridine's two enantiomers had one identity.
-  A C=N in a three-membered ring (azirine, diazirine) no longer gets a `PlanarBond`.
+  bond LS only if it is double in the Lewis structure. The oxadiaziridine's two
+  enantiomers had one identity.
 
 ### Changed
 

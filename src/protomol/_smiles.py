@@ -496,21 +496,22 @@ def _is_up(
 def _without_three_ring_bond_stereo(
     mol: Chem.Mol, gra: StereoMolGraph
 ) -> StereoMolGraph:
-    """`gra` without the bond LS on a bond of a three-membered ring, except a C=C.
+    """`gra` without the bond LS on a bond of a three-membered ring that is single.
 
-    A three-membered ring has no cis/trans to keep, and the back end finds bond LS
-    there through resonance: RDKit calls the oxadiaziridine ring aromatic (three lone
-    pairs make six π electrons), though its N are stereocentres (P54, R1). A ring C=C
-    (cyclopropene) keeps its LS.
+    A bond keeps its LS if it is double in the Kekulé form of `mol` (P106): the ring
+    holds a C=N (azirine) cis as firmly as a C=C (cyclopropene). The back end also finds
+    bond LS on single bonds through resonance: RDKit calls the oxadiaziridine ring
+    aromatic (three lone pairs make six π electrons), though its N are stereocentres
+    (P54, R1).
     """
-    double = (Chem.BondType.DOUBLE, Chem.BondType.AROMATIC)
+    kekule = Chem.Mol(mol)
+    Chem.Kekulize(kekule, clearAromaticFlags=True)
     for ls in gra.bond_stereo:
         if ls.chain:
             continue
         end1, end2 = ls.atoms[2:4]
-        bond = mol.GetBondBetweenAtoms(end1, end2)
-        carbons = gra.symbols[end1] == gra.symbols[end2] == "C"
-        if bond.IsInRingSize(3) and not (carbons and bond.GetBondType() in double):
+        bond = kekule.GetBondBetweenAtoms(end1, end2)
+        if bond.IsInRingSize(3) and bond.GetBondType() != Chem.BondType.DOUBLE:
             gra = remove_stereo(gra, (end1, end2))
     return gra
 
