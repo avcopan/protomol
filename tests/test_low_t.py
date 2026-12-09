@@ -509,7 +509,6 @@ def test_oxadiaziridine_n_are_stereocentres() -> None:
     assert values[0] != values[1]
 
 
-@pytest.mark.xfail(strict=True, reason="needs autogeom 0.0.8 (ag1)")
 def test_ls_set_ignores_the_atom_order() -> None:
     """Two geometries of a C6H9O radical get one value, whatever their atom orders."""
     symbols = list("CCCCCCOHHHHHHHHH")
