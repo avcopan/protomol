@@ -356,7 +356,11 @@ def _linear_atoms(mol: Chem.Mol) -> set[int]:
 def _without_linear_bond_stereo(
     gra: StereoMolGraph, linear: set[int]
 ) -> StereoMolGraph:
-    """`gra` without the bond LS (other than chain LS) that have a linear end."""
+    """`gra` without the bond LS (other than chain LS) that have a linear end.
+
+    The back end finds them through a resonance form: in methyl azide written
+    `C[N-][N+]#N`, the `N=N+` form puts a `PlanarBond` on CH3N-N+, though N+ is sp.
+    """
     for ls in gra.bond_stereo:
         end1, end2 = ls.atoms[2:4]
         if not ls.chain and {end1, end2} & linear:

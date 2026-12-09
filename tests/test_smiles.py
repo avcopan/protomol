@@ -6,7 +6,6 @@ import pytest
 
 import protomol as pm
 from protomol._backend import to_smg
-from protomol._smiles import _without_linear_bond_stereo
 
 
 def _undetermined_sites(g: pm.StereoMolGraph) -> list[int | tuple[int, int]]:
@@ -293,15 +292,10 @@ def test_ketenimine_axis_has_a_lone_pair_slot() -> None:
     assert ls.parity is None
 
 
-def test_bond_stereo_needs_sp2_ends() -> None:
-    """A PlanarBond with a linear (sp) end, the C of a ketene, is removed."""
-    ketene = pm.StereoMolGraph(  # CH3-CH=C=O: C0, C1, C2, O3, H4-H7
-        symbols=["C", "C", "C", "O", "H", "H", "H", "H"],
-        bonds=[(0, 1), (1, 2), (2, 3), (0, 4), (0, 5), (0, 6), (1, 7)],
-        bond_stereo=[pm.PlanarBond(atoms=(0, 7, 1, 2, 3, None))],
-    )
-    assert not _without_linear_bond_stereo(ketene, linear={2}).bond_stereo
-    assert _without_linear_bond_stereo(ketene, linear=set()).bond_stereo
+@pytest.mark.parametrize("smiles", ["C[N-][N+]#N", "CN=[N+]=[N-]"])
+def test_azide_has_no_bond_stereo(smiles: str) -> None:
+    """Methyl azide has no E/Z: its N+ is linear, though a resonance form has N=N+."""
+    assert not pm.from_smiles(smiles).bond_stereo
 
 
 def test_backend_drops_chain_ls_with_a_warning() -> None:
