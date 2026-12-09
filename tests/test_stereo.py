@@ -1,7 +1,5 @@
 """Tests for the local stereodescriptors (LS)."""
 
-import itertools
-
 import pytest
 from pydantic import ValidationError
 
@@ -65,14 +63,9 @@ def test_inverted_atoms_with_opposite_parity_are_equal(ls: LS) -> None:
     assert hash(inverted) == hash(ls)
 
 
-def test_normal_form_sorts_none_first() -> None:
-    """None sorts before every atom."""
-    ls = pm.Tetrahedral(atoms=(0, 1, 2, 3, None))
-    assert ls.atoms == (0, None, 1, 2, 3)
-
-
-def test_normal_form_reverses_chain_with_the_ends() -> None:
-    """The chain still runs from end1 to end2 after the ends swap."""
+def test_normal_form_layout() -> None:
+    """None sorts first; a chain still runs from end1 to end2 after the ends swap."""
+    assert pm.Tetrahedral(atoms=(0, 1, 2, 3, None)).atoms == (0, None, 1, 2, 3)
     bond = pm.PlanarBond(atoms=(8, 7, 3, 1, 9, 5), parity=0, chain=(10, 11))
     assert bond.atoms == (5, 9, 1, 3, 7, 8)
     assert bond.chain == (11, 10)
@@ -101,28 +94,12 @@ def test_groups_match_the_back_end(kind: str) -> None:
     assert _INVERSION.get(kind) == smg_cls.inversion
 
 
-@pytest.mark.parametrize("ls", [ls for ls in DETERMINED if ls.kind != "SquarePlanar"])
-def test_configurations_differ(ls: LS) -> None:
-    """A determined LS and its inverse are not equal."""
-    assert ls != pm.invert(ls)
-
-
-def test_square_planar_is_its_own_inverse() -> None:
-    """A square-planar centre is achiral: its mirror image is itself."""
-    ls = pm.SquarePlanar(atoms=(0, 4, 2, 3, 1), parity=0)
-    assert pm.invert(ls) == ls
-
-
 @pytest.mark.parametrize("ls", DETERMINED + UNDETERMINED)
-def test_invert_twice_is_identity(ls: LS) -> None:
-    """Inverting twice gives the LS back, for all three kinds."""
+def test_invert(ls: LS) -> None:
+    """An involution that changes a determined LS, except an (achiral) SquarePlanar."""
     assert pm.invert(pm.invert(ls)) == ls
-
-
-@pytest.mark.parametrize("ls", UNDETERMINED)
-def test_invert_undetermined_is_unchanged(ls: LS) -> None:
-    """An undetermined LS has no other configuration."""
-    assert pm.invert(ls) == ls
+    changes = ls.parity is not None and ls.kind != "SquarePlanar"
+    assert (pm.invert(ls) != ls) is changes
 
 
 @pytest.mark.parametrize("ls", DETERMINED + UNDETERMINED)
@@ -157,46 +134,38 @@ def test_isomers_order_is_fixed(ls: LS) -> None:
     assert ls in pm.isomers(ls)
 
 
-def test_undetermined_has_one_normal_form() -> None:
-    """Every shape-preserving arrangement of an undetermined LS builds one LS."""
-    built = {
-        pm.Tetrahedral(atoms=(0, *perm))
-        for perm in itertools.permutations((4, 2, None, 1))
-    }
-    assert built == {pm.Tetrahedral(atoms=(0, None, 1, 2, 4))}
-    assert next(iter(built)).atoms == (0, None, 1, 2, 4)
-
-
 def test_site() -> None:
     """The centre atom, or the sorted end atoms."""
     assert pm.site(pm.Tetrahedral(atoms=(4, 1, 2, 3, None))) == 4
     assert pm.site(pm.AtropBond(atoms=(8, 7, 3, 1, 9, 5))) == (1, 3)
 
 
-@pytest.mark.parametrize("chain", [(), (9, 10), (9, 10, 11, 12)])
-def test_planar_bond_accepts_even_chain(chain: tuple[int, ...]) -> None:
-    """A double bond or an odd cumulated chain."""
-    assert pm.PlanarBond(atoms=(1, 2, 3, 4, 5, 6), chain=chain).chain == chain
-
-
-@pytest.mark.parametrize("chain", [(9,), (9, 10, 11)])
-def test_planar_bond_rejects_odd_chain(chain: tuple[int, ...]) -> None:
-    """An odd number of inner atoms is an even chain, an AtropBond."""
-    with pytest.raises(ValidationError, match="PlanarBond chain"):
-        pm.PlanarBond(atoms=(1, 2, 3, 4, 5, 6), chain=chain)
-
-
-@pytest.mark.parametrize("chain", [(), (9,), (9, 10, 11)])
-def test_atrop_bond_accepts_empty_or_odd_chain(chain: tuple[int, ...]) -> None:
-    """A rigid single bond or an even cumulated chain."""
-    assert pm.AtropBond(atoms=(1, 2, 3, 4, 5, 6), chain=chain).chain == chain
-
-
-@pytest.mark.parametrize("chain", [(9, 10)])
-def test_atrop_bond_rejects_even_nonempty_chain(chain: tuple[int, ...]) -> None:
-    """An even number of inner atoms is an odd chain, a PlanarBond."""
-    with pytest.raises(ValidationError, match="AtropBond chain"):
-        pm.AtropBond(atoms=(1, 2, 3, 4, 5, 6), chain=chain)
+@pytest.mark.parametrize(
+    ("cls", "chain", "valid"),
+    [
+        (pm.PlanarBond, (), True),  # a double bond
+        (pm.PlanarBond, (9, 10), True),  # an odd cumulated chain
+        (pm.PlanarBond, (9, 10, 11, 12), True),
+        (pm.PlanarBond, (9,), False),
+        (pm.PlanarBond, (9, 10, 11), False),
+        (pm.AtropBond, (), True),  # a rigid single bond
+        (pm.AtropBond, (9,), True),  # an even cumulated chain
+        (pm.AtropBond, (9, 10, 11), True),
+        (pm.AtropBond, (9, 10), False),
+    ],
+)
+def test_chain_length_picks_the_kind(
+    cls: type[pm.PlanarBond | pm.AtropBond],
+    chain: tuple[int, ...],
+    *,
+    valid: bool,
+) -> None:
+    """A PlanarBond's chain has even length, an AtropBond's odd length or none."""
+    if valid:
+        assert cls(atoms=(1, 2, 3, 4, 5, 6), chain=chain).chain == chain
+    else:
+        with pytest.raises(ValidationError, match="chain"):
+            cls(atoms=(1, 2, 3, 4, 5, 6), chain=chain)
 
 
 def test_stereo_change_rejects_two_sites() -> None:

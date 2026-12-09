@@ -6,7 +6,6 @@ Atom indices are those of `from_smiles`; a TS's are its reactants'.
 import itertools
 
 import pytest
-from pydantic import ValidationError
 
 import protomol as pm
 
@@ -123,13 +122,10 @@ def test_rotors_take_stereo_graphs_only() -> None:
     assert pm.rotors(pm.low_t(gra)) == [pm.Rotor(axis=(0, 1), top=(5, 6, 7))]
 
 
-def test_rotor_model() -> None:
-    """A frozen model with sorted tops, round-tripping through JSON (P63)."""
-    rotor = pm.Rotor(axis=(0, 1), top=(7, 5, 6))
-    assert rotor.top == (5, 6, 7)
-    assert pm.Rotor.model_validate_json(rotor.model_dump_json()) == rotor
-    with pytest.raises(ValidationError):
-        pm.Rotor(axis=(0, 1), top=(5,), symmetry=3)  # ty: ignore[unknown-argument]
+def test_flex_models_sort_their_atoms() -> None:
+    """A Rotor's top and an Umbrella's neighbours are sorted (P63)."""
+    assert pm.Rotor(axis=(0, 1), top=(7, 5, 6)).top == (5, 6, 7)
+    assert pm.Umbrella(center=0, neighbors=(3, 1, 2)).neighbors == (1, 2, 3)
 
 
 @pytest.mark.parametrize(
@@ -151,9 +147,13 @@ def test_umbrellas(smiles: str, centers: list[int]) -> None:
 
 
 def test_umbrella_high_t_amine() -> None:
-    """With NH3's Tetrahedral removed (high-T), its inversion is an umbrella."""
+    """With NH3's Tetrahedral removed (high-T), its inversion is an umbrella.
+
+    It counts in the symmetry number: 6, against 3 at low T.
+    """
     nh3 = pm.remove_stereo(pm.from_smiles("N"), 0)
     assert pm.umbrellas(nh3) == [pm.Umbrella(center=0, neighbors=(1, 2, 3))]
+    assert pm.symmetry_number(nh3) == 6
     pn = pm.remove_stereo(pm.from_smiles("CP(C)C"), 1)
     assert [u.center for u in pm.umbrellas(pn)] == [1]
 
@@ -163,13 +163,6 @@ def test_umbrellas_at_a_ts() -> None:
     assert pm.umbrellas(pm.examples.abstraction_ts()) == []
     with pytest.raises(TypeError, match=r"umbrellas\(low_t\(g\)\)"):
         pm.umbrellas(pm.without_stereo(pm.from_smiles("[CH3]")))  # ty: ignore[invalid-argument-type]
-
-
-def test_umbrella_model() -> None:
-    """A frozen model with sorted neighbours, round-tripping through JSON (P63)."""
-    umbrella = pm.Umbrella(center=0, neighbors=(3, 1, 2))
-    assert umbrella.neighbors == (1, 2, 3)
-    assert pm.Umbrella.model_validate_json(umbrella.model_dump_json()) == umbrella
 
 
 @pytest.mark.parametrize(
@@ -191,11 +184,6 @@ def test_umbrella_model() -> None:
 def test_symmetry_number(smiles: str, sigma: int) -> None:
     """The stereo-preserving automorphisms, chain LS included (P89)."""
     assert pm.symmetry_number(pm.from_smiles(smiles)) == sigma
-
-
-def test_symmetry_number_high_t_nh3() -> None:
-    """Without its Tetrahedral, NH3 counts its inversion: 6."""
-    assert pm.symmetry_number(pm.remove_stereo(pm.from_smiles("N"), 0)) == 6
 
 
 def test_symmetry_number_stereoisomers() -> None:

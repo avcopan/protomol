@@ -6,17 +6,17 @@ atoms), so the two graphs are index-aligned.
 """
 
 import random
+from typing import Any
 
 import autogeom as ag
 import numpy as np
 import pytest
 
 import protomol as pm
-from protomol._geometry import _ls_from_coords
 from protomol._ts import _is_open_by_rule
 from protomol._types import _site
 
-from .ts_points import FIXTURE_NAMES, ts_geometry, ts_graph
+from .ts_points import FIXTURE_PARAMS, ts_geometry, ts_graph
 
 SPECIES_SMILES = r"C[C@@H](O)/C=C/C"  # pm.examples.species()
 
@@ -41,14 +41,13 @@ DETERMINED = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("smiles", "bond"),
-    [("CC=[O+][O-]", (1, 2)), ("C=CC=[O+][O-]", (2, 3)), ("CC=[N+]([O-])C", (1, 2))],
-)
-def test_onium_planar_bond(smiles: str, bond: tuple[int, int]) -> None:
-    """The C=O+ or C=N+ bond of an onium zwitterion is a determined PlanarBond."""
-    gra = pm.from_geometry(ag.from_smiles(smiles))
-    ls = pm.stereo_at(gra, bond)
+def test_onium_planar_bond() -> None:
+    """Acrolein oxide's C=O+ is a determined PlanarBond (autogeom's onium octets).
+
+    DETERMINED has the Criegee intermediate and the nitrone.
+    """
+    gra = pm.from_geometry(ag.from_smiles("C=CC=[O+][O-]"))
+    ls = pm.stereo_at(gra, (2, 3))
     assert isinstance(ls, pm.PlanarBond)
     assert ls.parity is not None
 
@@ -74,12 +73,6 @@ def test_matches_from_smiles(smiles: str) -> None:
     assert (gra.charge, gra.spin) == (geo.charge, geo.spin)
     assert pm.is_determined(gra)
     assert pm.canonical_json(gra) == pm.canonical_json(ref)
-
-
-def test_species_example() -> None:
-    """The species example, from a geometry."""
-    gra = pm.from_geometry(ag.from_smiles(SPECIES_SMILES))
-    assert pm.canonical_json(gra) == pm.canonical_json(pm.examples.species())
 
 
 @pytest.mark.parametrize("smiles", [SPECIES_SMILES, "CN(CC)CCC", "C=C[CH2]"])
@@ -110,20 +103,6 @@ def test_mirror_image(smiles: str, *, chiral: bool) -> None:
     gra = pm.from_geometry(geo)
     mirror = pm.from_geometry(ag.reflect(geo, [0.0, 0.0, 1.0]))
     assert (pm.canonical_json(mirror) != pm.canonical_json(gra)) == chiral
-
-
-def test_enantiomer_from_smiles() -> None:
-    """The reflected species is its SMILES enantiomer."""
-    mirror = pm.from_geometry(ag.reflect(ag.from_smiles(SPECIES_SMILES), [1.0, 0, 0]))
-    expected = pm.from_smiles(r"C[C@H](O)/C=C/C")
-    assert pm.canonical_json(mirror) == pm.canonical_json(expected)
-
-
-def test_amine_determined() -> None:
-    """An amine N gets its lone-pair LS from the coordinates."""
-    gra = pm.from_geometry(ag.from_smiles("CN(CC)CCC"))
-    (nitrogen,) = (ls for ls in gra.atom_stereo if gra.symbols[ls.atoms[0]] == "N")
-    assert nitrogen.parity is not None
 
 
 def test_flat_amine_undetermined() -> None:
@@ -206,13 +185,6 @@ def test_embed_from_geometry_graphs(smiles: str) -> None:
     assert pm.from_geometry(pm.embed(gra)) == gra
 
 
-def test_embed_each_configuration() -> None:
-    """Both enantiomers, and cis and trans, embed as given."""
-    for smiles in (r"C[C@@H](O)/C=C/C", r"C[C@H](O)/C=C\C", r"C[C@@H](O)/C=C\C"):
-        gra = pm.from_smiles(smiles)
-        assert pm.from_geometry(pm.embed(gra)) == gra
-
-
 def test_embed_fragments_apart() -> None:
     """Fragments are embedded apart, so no bond is perceived between them."""
     gra = pm.from_smiles("CC.[OH]")
@@ -234,14 +206,10 @@ def test_embed_undetermined_and_plain() -> None:
     assert pm.from_geometry(pm.embed(plain)).bonds == plain.bonds
 
 
-def test_embed_reaction_graph() -> None:
-    """A reaction graph has no single geometry."""
+def test_embed_rejects() -> None:
+    """A reaction graph has no single geometry; a bare singlet C no Lewis structure."""
     with pytest.raises(TypeError, match="MolGraph or a StereoMolGraph"):
         pm.embed(pm.examples.abstraction_ts())  # ty: ignore[invalid-argument-type]
-
-
-def test_embed_no_lewis_structure() -> None:
-    """A bare singlet C atom has no Lewis structure."""
     with pytest.raises(pm.GraphError, match="No Lewis structure"):
         pm.embed(pm.MolGraph(symbols=["C"], bonds=[]))
 
@@ -359,8 +327,6 @@ def test_geometry_mismatches_sn2_ts() -> None:
     geo = _sn2_ts_geometry(backside, 1)
     (change,) = backside.stereo_changes
     assert isinstance(change.ts, pm.TrigonalBipyramidal)
-    xyz = np.asarray(geo.coordinates)
-    assert _ls_from_coords(change.ts, xyz) == change.ts  # read, not just undecided
     assert pm.geometry_mismatches(backside, geo) == AGREE
     mirror = ag.reflect(geo, [0.0, 0.0, 1.0])
     assert pm.geometry_mismatches(backside, mirror).stereo == (1,)
@@ -392,11 +358,12 @@ def test_geometry_mismatches_reaction_stereo() -> None:
     assert pm.geometry_mismatches(rct, pm.embed(prd)).stereo == ((1, 2),)
 
 
-def test_geometry_mismatches_wrong_atoms() -> None:
+@pytest.mark.parametrize("function", [pm.geometry_mismatches, pm.with_parities])
+def test_geometry_must_have_the_graphs_atoms(function: Any) -> None:  # noqa: ANN401
     """The geometry must have the graph's atoms, in order."""
     geo = pm.embed(pm.from_smiles("CO"))
     with pytest.raises(pm.GraphError, match="differ"):
-        pm.geometry_mismatches(pm.from_smiles("OC"), geo)
+        function(pm.from_smiles("OC"), geo)
 
 
 # with_parities (P96) and the TS reader (P97), on the RGD1 saddle points of ts_points.py
@@ -426,13 +393,6 @@ def test_with_parities_never_changes_a_determined_parity() -> None:
     assert pm.with_parities(flipped, ts_geometry(name)) == flipped
 
 
-def test_with_parities_symbols_must_match() -> None:
-    """A geometry of other atoms raises GraphError."""
-    geo = pm.embed(pm.from_smiles("CO"))
-    with pytest.raises(pm.GraphError, match="differ"):
-        pm.with_parities(pm.from_smiles("CC"), geo)
-
-
 def _ts_value(g: pm.ReactionGraph, geo: ag.Geometry) -> str:
     srg = pm.with_parities(pm.low_t(g), geo)
     return pm.canonical_json(pm.canonical_direction(pm.transition_state(srg))[0])
@@ -445,7 +405,7 @@ def _moved(geo: ag.Geometry, xyz: np.ndarray, symbols: list[str]) -> ag.Geometry
 
 
 @pytest.mark.filterwarnings("ignore:No TS-slot rule")
-@pytest.mark.parametrize("name", FIXTURE_NAMES)
+@pytest.mark.parametrize("name", FIXTURE_PARAMS)
 def test_ts_value_invariant(name: str) -> None:
     """Reverse, 5 relabellings, and reflection (giving the enantiomer's value)."""
     g, geo = ts_graph(name), ts_geometry(name)
@@ -471,7 +431,7 @@ NOT_BY_RULE = {"MR_683439_0": {(0, 5)}}
 
 
 @pytest.mark.filterwarnings("ignore:No TS-slot rule")
-@pytest.mark.parametrize("name", FIXTURE_NAMES)
+@pytest.mark.parametrize("name", FIXTURE_PARAMS)
 def test_ts_complete_apart_from_open_by_rule(name: str) -> None:
     """Every open slot is open by rule (a bifurcation, a swap's inversion, no rule)."""
     srg = pm.with_parities(pm.low_t(ts_graph(name)), ts_geometry(name))

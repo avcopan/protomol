@@ -104,7 +104,7 @@ addopts = [
     "--cov-report=html",
 ]
 markers = [
-    "slow: skipped by the pre-commit hook (CI runs them); the symmetry-number benchmark sets (about 20 s)",
+    "slow: skipped by the pre-commit hook (CI runs them): the data sweeps (symmetry-number benchmark, low-T geometry legs, RGD1 saddle points)",
 ]
 doctest_optionflags = "NORMALIZE_WHITESPACE"
 
