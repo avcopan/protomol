@@ -39,6 +39,6 @@ jobs:
           cache: true
           environments: ${{ matrix.environment }}
 
-      # test-lowest without coverage: 4x slower on its older Python, and `test` checks it
+      # test-lowest without coverage: about 4x slower on its older Python, and `test` checks it
       - name: Run tests
         run: pixi run -e ${{ matrix.environment }} test ${{ matrix.environment == 'test-lowest' && '--no-cov' || '' }}
