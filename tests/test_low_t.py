@@ -19,6 +19,7 @@ import random
 import re
 from dataclasses import dataclass
 
+import autogeom as ag
 import pytest
 
 import protomol as pm
@@ -473,3 +474,36 @@ def test_p94_repeats_until_nothing_opens() -> None:
     for atom in (9, 10, 11):  # the C forming a bond to C1, and its two N's
         assert _parity(pm.stereo_at(pm.low_t(pm.products(g)), atom)) is not None
         assert _parity(_side(srg, atom, "product")) is None
+
+
+def _low_t_at(symbols: list[str], coords: list[list[float]], spin: int = 0) -> tuple:
+    """The low-T graph of a geometry, parities and all, and its identity value."""
+    geo = ag.Geometry(symbols=symbols, coordinates=coords, charge=0, spin=spin)
+    gra = pm.with_parities(pm.low_t(pm.from_geometry(geo)), geo)
+    return gra, pm.canonical_json(gra)
+
+
+def test_oxadiaziridine_n_are_stereocentres() -> None:
+    """A 3-ring N is a centre, with no ring bond LS, so mirror images differ."""
+    symbols = ["N", "N", "O", "H", "H"]
+    first = [
+        [1.0878, 1.677, -0.0837],
+        [-0.1981, 1.0254, -0.0557],
+        [0.4075, 1.4786, 1.1832],
+        [0.8598, 2.6467, -0.3315],
+        [0.0382, 0.0271, -0.0897],
+    ]  # rgd1:mol110313
+    second = [
+        [0.5056, -0.2369, -0.4792],
+        [-0.5036, -0.1357, 0.519],
+        [-0.0057, 1.0375, -0.111],
+        [1.3729, -0.3225, 0.0573],
+        [-1.3692, -0.3424, 0.0138],
+    ]  # stjohn:7629_0
+    values = []
+    for coords in (first, second):
+        gra, value = _low_t_at(symbols, coords)
+        assert [ls.atoms[0] for ls in gra.atom_stereo] == [0, 1]
+        assert gra.bond_stereo == ()
+        values.append(value)
+    assert values[0] != values[1]

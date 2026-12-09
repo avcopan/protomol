@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- In the low-T scheme, an N in a three-membered ring is a stereocentre even where RDKit
+  calls the ring aromatic (oxadiaziridine), and a bond of a three-membered ring gets a
+  bond LS only if it is a C=C. The oxadiaziridine's two enantiomers had one identity.
+  A C=N in a three-membered ring (azirine, diazirine) no longer gets a `PlanarBond`.
+
 ### Changed
 
 - Pins `autogeom[rd]==0.0.7` (was `autogeom==0.0.6`): RDKit is an optional extra of

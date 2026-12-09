@@ -304,6 +304,7 @@ def _from_rdkit_mol(mol: Chem.Mol, *, charge: int, spin: int) -> StereoMolGraph:
         gra = _without_alkenyl_radical_bond_stereo(mol, gra)
         gra = _with_pyramidal_lss(mol, gra)
         gra = _with_partial_double_bond_lss(mol, gra)
+        gra = _without_three_ring_bond_stereo(mol, gra)
         return _fill_trivial_sites(gra)
     except ValidationError as err:
         raise GraphError(str(err)) from err
@@ -492,6 +493,28 @@ def _is_up(
     return None
 
 
+def _without_three_ring_bond_stereo(
+    mol: Chem.Mol, gra: StereoMolGraph
+) -> StereoMolGraph:
+    """`gra` without the bond LS on a bond of a three-membered ring, except a C=C.
+
+    A three-membered ring has no cis/trans to keep, and the back end finds bond LS
+    there through resonance: RDKit calls the oxadiaziridine ring aromatic (three lone
+    pairs make six π electrons), though its N are stereocentres (P54, R1). A ring C=C
+    (cyclopropene) keeps its LS.
+    """
+    double = (Chem.BondType.DOUBLE, Chem.BondType.AROMATIC)
+    for ls in gra.bond_stereo:
+        if ls.chain:
+            continue
+        end1, end2 = ls.atoms[2:4]
+        bond = mol.GetBondBetweenAtoms(end1, end2)
+        carbons = gra.symbols[end1] == gra.symbols[end2] == "C"
+        if bond.IsInRingSize(3) and not (carbons and bond.GetBondType() in double):
+            gra = remove_stereo(gra, (end1, end2))
+    return gra
+
+
 def _lone_pairs(atom: Chem.Atom) -> int:
     """The lone pairs of an atom in the molecule's Lewis structure."""
     outer = Chem.GetPeriodicTable().GetNOuterElecs(atom.GetAtomicNum())
@@ -522,14 +545,15 @@ def _is_pyramidal(atom: Chem.Atom) -> bool:
     too fast to keep: amides, anilines, enamines, nitrosamines, nitroxides and
     alpha-amino radicals.
     An N in a three-membered ring is pyramidal even then (N-acyl and N-aryl aziridines),
-    so that every InChI site is a low-T site (P54, R1). P, As, S and Se stay pyramidal
+    so that every InChI site is a low-T site (P54, R1), even where RDKit calls the ring
+    aromatic (oxadiaziridine). P, As, S and Se stay pyramidal
     when conjugated (barriers ≥ 15 kcal/mol). O+ and C- centres invert too fast and
     are never pyramidal.
     """
     if (
         atom.GetSymbol() not in _PYRAMIDAL_SYMBOLS
         or atom.GetDegree() != _PYRAMIDAL_NEIGHBORS
-        or atom.GetIsAromatic()
+        or (atom.GetIsAromatic() and not atom.IsInRingSize(3))
         or _lone_pairs(atom) != 1
     ):
         return False
