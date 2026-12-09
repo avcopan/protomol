@@ -19,6 +19,7 @@ import random
 import re
 from dataclasses import dataclass
 
+import autogeom as ag
 import pytest
 
 import protomol as pm
@@ -473,3 +474,78 @@ def test_p94_repeats_until_nothing_opens() -> None:
     for atom in (9, 10, 11):  # the C forming a bond to C1, and its two N's
         assert _parity(pm.stereo_at(pm.low_t(pm.products(g)), atom)) is not None
         assert _parity(_side(srg, atom, "product")) is None
+
+
+def _low_t_at(symbols: list[str], coords: list[list[float]], spin: int = 0) -> tuple:
+    """The low-T graph of a geometry, parities and all, and its identity value."""
+    geo = ag.Geometry(symbols=symbols, coordinates=coords, charge=0, spin=spin)
+    gra = pm.with_parities(pm.low_t(pm.from_geometry(geo)), geo)
+    return gra, pm.canonical_json(gra)
+
+
+def test_oxadiaziridine_n_are_stereocentres() -> None:
+    """A 3-ring N is a centre, with no ring bond LS, so mirror images differ."""
+    symbols = ["N", "N", "O", "H", "H"]
+    first = [
+        [1.0878, 1.677, -0.0837],
+        [-0.1981, 1.0254, -0.0557],
+        [0.4075, 1.4786, 1.1832],
+        [0.8598, 2.6467, -0.3315],
+        [0.0382, 0.0271, -0.0897],
+    ]  # rgd1:mol110313
+    second = [
+        [0.5056, -0.2369, -0.4792],
+        [-0.5036, -0.1357, 0.519],
+        [-0.0057, 1.0375, -0.111],
+        [1.3729, -0.3225, 0.0573],
+        [-1.3692, -0.3424, 0.0138],
+    ]  # stjohn:7629_0
+    values = []
+    for coords in (first, second):
+        gra, value = _low_t_at(symbols, coords)
+        assert [ls.atoms[0] for ls in gra.atom_stereo] == [0, 1]
+        assert gra.bond_stereo == ()
+        values.append(value)
+    assert values[0] != values[1]
+
+
+def test_ls_set_ignores_the_atom_order() -> None:
+    """Two geometries of a C6H9O radical get one value, whatever their atom orders."""
+    symbols = list("CCCCCCOHHHHHHHHH")
+    first = [
+        [-1.1176, -0.4891, 2.089],
+        [-0.8592, 0.0061, 0.9197],
+        [-0.5816, 0.5204, -0.2972],
+        [-1.3196, 1.5713, -0.8355],
+        [0.6184, -0.0242, -1.0515],
+        [1.9005, 0.6929, -0.637],
+        [1.868, 2.0718, -0.9321],
+        [-0.6554, -0.094, 2.9901],
+        [-1.8087, -1.3183, 2.2177],
+        [-2.152, 2.0017, -0.2986],
+        [-1.0884, 1.9483, -1.8216],
+        [0.7289, -1.092, -0.8586],
+        [0.4616, 0.1166, -2.1222],
+        [2.7463, 0.2848, -1.1909],
+        [2.082, 0.524, 0.4313],
+        [1.1058, 2.4589, -0.4867],
+    ]  # stjohn:504893_a6004f
+    second = [
+        [0.0597, -1.7296, 0.7633],
+        [0.3528, -0.6298, -0.039],
+        [1.5341, 0.0181, 0.0462],
+        [2.6724, 0.6353, 0.0995],
+        [-0.7015, -0.0812, -0.9837],
+        [-1.5359, 1.0037, -0.308],
+        [-2.2499, 0.5195, 0.8081],
+        [-0.8858, -2.2422, 0.6575],
+        [0.7792, -2.1104, 1.473],
+        [3.5117, 0.3369, -0.5237],
+        [2.8368, 1.4723, 0.7732],
+        [-1.3595, -0.8941, -1.2953],
+        [-0.2269, 0.3362, -1.8726],
+        [-2.2841, 1.3808, -1.0056],
+        [-0.8847, 1.8394, -0.0251],
+        [-1.6181, 0.1452, 1.4325],
+    ]  # stjohn:103165_fc0d40
+    assert _low_t_at(symbols, first, spin=1)[1] == _low_t_at(symbols, second, spin=1)[1]
