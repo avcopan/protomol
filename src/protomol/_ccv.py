@@ -246,51 +246,30 @@ class _CCV:
         return Counter(self.product_bond_symbols.values())
 
     def results(
-        self,
-        *,
-        extra_breaks: int = 2,
-        unique_isomorphs: bool = True,
-        unique_bond_changes: bool = True,
-        maximum_bond_score: bool = True,
+        self, *, extra_breaks: int = 2
     ) -> list[tuple[ReactionGraph, dict[int, int]]]:
         """The TS graphs and their mappings (reactant atom → product atom), filtered.
 
-        The filters keep the isomorphically distinct graphs, the graphs with distinct
-        bond changes, and the graphs with the highest bonding score (the most open
-        valences used: radical sites and multiple bonds).
+        Of the graphs with distinct bond changes, it keeps those with the highest
+        bonding score (the most open valences used: radical sites and multiple bonds),
+        one per isomorphism class.
         """
-        max_score = None
-        if maximum_bond_score:
-            max_score = max(
-                (
-                    _bonding_score(gra)
-                    for gra, _ in self.all_results(
-                        extra_breaks=extra_breaks, unique_bond_changes=True
-                    )
-                ),
-                default=None,
-            )
-
+        candidates = list(self.all_results(extra_breaks=extra_breaks))
+        max_score = max((_bonding_score(gra) for gra, _ in candidates), default=None)
         kept: list[tuple[ReactionGraph, dict[int, int]]] = []
-        for gra, mapping in self.all_results(
-            extra_breaks=extra_breaks, unique_bond_changes=unique_bond_changes
-        ):
-            if maximum_bond_score and _bonding_score(gra) != max_score:
+        for gra, mapping in candidates:
+            if _bonding_score(gra) != max_score:
                 continue
-            if unique_isomorphs and any(
-                _is_isomorphic(_nx(gra), _nx(g)) for g, _ in kept
-            ):
+            if any(_is_isomorphic(_nx(gra), _nx(g)) for g, _ in kept):
                 continue
             kept.append((gra, mapping))
         return kept
 
     def all_results(
-        self, *, extra_breaks: int = 2, unique_bond_changes: bool = False
+        self, *, extra_breaks: int = 2
     ) -> Iterator[tuple[ReactionGraph, dict[int, int]]]:
-        """Every result with the fewest extra broken bonds that gives any."""
-        seen: list[tuple[frozenset[_Pair], frozenset[_Pair]]] | None = (
-            [] if unique_bond_changes else None
-        )
+        """Every result with distinct bond changes and the fewest extra broken bonds."""
+        seen: list[tuple[frozenset[_Pair], frozenset[_Pair]]] = []
         for num_extra in range(extra_breaks + 1):
             for extra_cv in self._extra_breaking_bond_count_vectors(num_extra):
                 results = itertools.chain.from_iterable(
@@ -347,27 +326,20 @@ class _CCV:
         self,
         break_bonds1: Sequence[_Pair],
         break_bonds2: Sequence[_Pair],
-        seen: list[tuple[frozenset[_Pair], frozenset[_Pair]]] | None,
+        seen: list[tuple[frozenset[_Pair], frozenset[_Pair]]],
     ) -> Iterator[tuple[ReactionGraph, dict[int, int]]]:
         """The TS graphs whose broken reactants match the broken products.
 
-        Only the atoms of `break_bonds2` decide the forming bonds, so with `seen` (the
-        results deduplicated by bond changes) the search maps just those atoms, one
-        isomorphism for each distinct map up to swaps of twin atoms (which give
-        isomorphic graphs). Without it, every isomorphism is walked.
+        `seen` holds the bond changes already given, which are skipped. Only the atoms
+        of `break_bonds2` decide the forming bonds, so the search maps just those
+        atoms, one isomorphism for each distinct map up to swaps of twin atoms (which
+        give isomorphic graphs).
         """
-        if seen is None:
-            gra1 = nx.Graph(_nx(self.reactants))
-            gra1.remove_edges_from(break_bonds1)
-            gra2 = nx.Graph(_nx(self.products))
-            gra2.remove_edges_from(break_bonds2)
-            mappings = _matcher(gra1, gra2).isomorphisms_iter()
-        else:
-            mappings = _partial_isomorphisms(
-                self._broken(self.reactants, break_bonds1),
-                self._broken(self.products, break_bonds2),
-                sorted(set(itertools.chain.from_iterable(break_bonds2))),
-            )
+        mappings = _partial_isomorphisms(
+            self._broken(self.reactants, break_bonds1),
+            self._broken(self.products, break_bonds2),
+            sorted(set(itertools.chain.from_iterable(break_bonds2))),
+        )
         for mapping in mappings:
             inverse = {v: k for k, v in mapping.items()}
             breaking = frozenset(break_bonds1)
@@ -378,10 +350,9 @@ class _CCV:
             # Nothing changes, or a bond breaks and re-forms: not a channel (P44)
             if not (breaking or forming) or breaking & forming:
                 continue
-            if seen is not None:
-                if (breaking, forming) in seen:
-                    continue
-                seen.append((breaking, forming))
+            if (breaking, forming) in seen:
+                continue
+            seen.append((breaking, forming))
             gra = ReactionGraph(
                 symbols=self.reactants.symbols,
                 bonds={*self.reactants.bonds, *forming},

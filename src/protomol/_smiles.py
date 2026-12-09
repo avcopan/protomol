@@ -297,7 +297,6 @@ def _from_rdkit_mol(mol: Chem.Mol, *, charge: int, spin: int) -> StereoMolGraph:
     """
     try:
         gra = from_smg(_RDMOL_TO_SMG(mol), charge=charge, spin=spin)
-        assert isinstance(gra, StereoMolGraph)  # noqa: S101  (narrows the type)
         linear = _linear_atoms(mol)
         for chain in _cumulated_chains(mol):
             gra = _with_chain_stereo(gra, chain, linear, mol)
@@ -357,7 +356,11 @@ def _linear_atoms(mol: Chem.Mol) -> set[int]:
 def _without_linear_bond_stereo(
     gra: StereoMolGraph, linear: set[int]
 ) -> StereoMolGraph:
-    """`gra` without the bond LS (other than chain LS) that have a linear end."""
+    """`gra` without the bond LS (other than chain LS) that have a linear end.
+
+    The back end finds them through a resonance form: in methyl azide written
+    `C[N-][N+]#N`, the `N=N+` form puts a `PlanarBond` on CH3N-N+, though N+ is sp.
+    """
     for ls in gra.bond_stereo:
         end1, end2 = ls.atoms[2:4]
         if not ls.chain and {end1, end2} & linear:

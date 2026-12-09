@@ -1,5 +1,7 @@
 """Conversion to and from stereomolgraph, the back end (P3, P7).
 
+Every graph type goes to the back end (`to_smg`); only species come back (`from_smg`).
+
 The only module that imports `protomol._vendor.stereomolgraph`; its types never leave
 this module's private functions. Atom ids are the same ints in both, and the LS kinds
 map 1:1 by name. A change's slots map to stereomolgraph's `Change`: `reactant` to
@@ -43,7 +45,6 @@ from ._vendor.stereomolgraph.algorithms.circular import (
     numpy_int_multiset_hash,
 )
 from ._vendor.stereomolgraph.algorithms.isomorphism import vf2pp_all_isomorphisms
-from ._vendor.stereomolgraph.graphs.crg import Change
 from ._vendor.stereomolgraph.graphs.crg import CondensedReactionGraph as _SmgCRG
 from ._vendor.stereomolgraph.graphs.mg import MolGraph as _SmgMG
 from ._vendor.stereomolgraph.graphs.scrg import (
@@ -109,13 +110,16 @@ def from_smg(
     *,
     charge: int,
     spin: int,
-) -> AnyGraph:
-    """The protomol graph of a stereomolgraph graph, whose atoms are 0 to n - 1.
+) -> StereoMolGraph:
+    """The protomol graph of a stereomolgraph species graph, whose atoms are 0 to n - 1.
+
+    Only species come back from the back end: protomol builds its reaction graphs
+    itself (`reaction_graph`), and hands them to the back end only for results.
 
     Raises:
-        ValueError: If the atoms are not 0 to n - 1, a bond is fleeting, or an LS is of
-            a kind protomol doesn't have (pydantic's `ValidationError` for an invalid
-            graph is a `ValueError` too).
+        ValueError: If the atoms are not 0 to n - 1 or an LS is of a kind protomol
+            doesn't have (pydantic's `ValidationError` for an invalid graph is a
+            `ValueError` too).
     """
     atoms = sorted(smg.atoms)
     if atoms != list(range(len(atoms))):
@@ -124,29 +128,12 @@ def from_smg(
     data: dict[str, Any] = {
         "symbols": [SYMBOLS[smg.get_atom_type(i)] for i in atoms],
         "bonds": [tuple(bond) for bond in smg.bonds],
+        "atom_stereo": [_from_smg_ls(ls) for ls in smg.atom_stereo.values()],
+        "bond_stereo": [_from_smg_ls(ls) for ls in smg.bond_stereo.values()],
         "charge": charge,
         "spin": spin,
     }
-    reaction = isinstance(smg, _SmgCRG)
-    stereo = isinstance(smg, _SmgSMG)
-    if reaction:
-        if smg.get_fleeting_bonds():
-            msg = "protomol has no fleeting bonds"
-            raise ValueError(msg)
-        data["breaking"] = [tuple(bond) for bond in smg.get_broken_bonds()]
-        data["forming"] = [tuple(bond) for bond in smg.get_formed_bonds()]
-    if stereo:
-        data["atom_stereo"] = [_from_smg_ls(ls) for ls in smg.atom_stereo.values()]
-        data["bond_stereo"] = [_from_smg_ls(ls) for ls in smg.bond_stereo.values()]
-    if reaction and stereo:
-        changes = [*smg.atom_stereo_changes.values(), *smg.bond_stereo_changes.values()]
-        data["stereo_changes"] = [_from_smg_change(change) for change in changes]
-        return StereoReactionGraph(**data)
-    if reaction:
-        return ReactionGraph(**data)
-    if stereo:
-        return StereoMolGraph(**data)
-    return MolGraph(**data)
+    return StereoMolGraph(**data)
 
 
 def canon_numbering(gra: AnyGraph) -> tuple[int, ...]:
@@ -360,15 +347,3 @@ def _set_change(smg: Any, change: StereoChange) -> None:  # noqa: ANN401
         smg.set_bond_stereo_change(**smg_slots)
     else:
         smg.set_atom_stereo_change(**smg_slots)
-
-
-def _from_smg_change(change: Any) -> StereoChange:  # noqa: ANN401
-    def slot(key: Change) -> _LS | None:
-        ls = change.get(key)
-        return None if ls is None else _from_smg_ls(ls)
-
-    return StereoChange(
-        reactant=slot(Change.BROKEN),
-        product=slot(Change.FORMED),
-        ts=slot(Change.FLEETING),
-    )
