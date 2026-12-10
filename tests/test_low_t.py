@@ -170,6 +170,11 @@ CASES = [
     Case("CC=C[O]", "C1=C2?", "a vinoxy radical"),
     Case("CC=N[O]", "C1=N2?", "an iminoxyl radical: tied with C[CH]N=O (P113)"),
     Case(
+        "Cc1nccn1NC",
+        "C1=N2:0 C3=C4:0",
+        "an N-amino azole: the aromatic N conjugates the amino N",
+    ),
+    Case(
         "C[C]=CC",
         "",
         "an alkenyl radical: its bond is left out and its isomers lumped (L1648)",

@@ -582,8 +582,12 @@ def _lone_pairs(atom: Chem.Atom) -> int:
 
 
 def _is_pi_atom(atom: Chem.Atom) -> bool:
-    """Whether an atom is in a π system: a multiple bond or an unpaired electron."""
-    return atom.GetNumRadicalElectrons() > 0 or any(
+    """Whether an atom is in a π system: aromatic, a multiple bond, or a radical.
+
+    A tied structure keeps its Kekulé bond orders, so an aromatic ring's N-H or N-R
+    (pyrrole-type) has only single bonds; its aromatic flag puts it in the π system.
+    """
+    return (atom.GetIsAromatic() or atom.GetNumRadicalElectrons() > 0) or any(
         bond.GetBondType() != Chem.BondType.SINGLE for bond in atom.GetBonds()
     )
 
