@@ -1,6 +1,6 @@
 """protomol: placeholder graph types for AutoStorage and AutoEngine."""
 
-__version__ = "0.0.5"
+__version__ = "0.0.6"
 
 from . import examples
 from ._canon import (

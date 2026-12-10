@@ -9,7 +9,7 @@ protomol = { path = "." }
 
 [package]
 name = "protomol"
-version = "0.0.5"
+version = "0.0.6"
 
 [package.build]
 backend = { name = "pixi-build-python", version = "*" }
@@ -57,6 +57,10 @@ typing-extensions = ">=4.12"
 # The oldest libstdcxx-ng packages ship a libstdc++.so.6 that shadows the newer one from
 # libstdcxx, so C++ packages fail with "GLIBCXX_3.4.31 not found"
 libstdcxx-ng = ">=13"
+# Temporary, until LS perception reads all lowest-cost Lewis structures (pm P110):
+# autogeom's integer program has tied optima, and SciPy 1.15's HiGHS returns another one
+# than 1.18's, so C=C[C]=CC gets its allene form and an extra chain LS
+scipy = ">=1.18"
 
 # Only use PyPI wheels: unbounded transitive PyPI dependencies would otherwise resolve
 # to ancient source-only releases that fail to build

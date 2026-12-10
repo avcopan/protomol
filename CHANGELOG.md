@@ -13,10 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bond LS only if it is double in the Lewis structure. The oxadiaziridine's two
   enantiomers had one identity.
 
+## [0.0.6] - 2026-12-09
+
 ### Changed
 
-- Pins `autogeom[rd]==0.0.8` (was `autogeom==0.0.6`): RDKit is an optional extra of
-  autogeom now, and 0.0.8 makes the low-T value independent of the atom order.
+- Pins `autogeom[rd]==0.0.9` (was `autogeom==0.0.6`): RDKit is an optional extra of
+  autogeom now.
 - pydantic's lower bound is 2.11.2 (was 2.10): 2.11.0 and 2.11.1 let `from_json` accept
   a graph with no `type`.
 
