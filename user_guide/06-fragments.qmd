@@ -1,0 +1,194 @@
+---
+title: Several molecules
+---
+
+::: {.callout-note}
+Planned: the whole page (pm P118–P121). Every block shows the interface to build, so none of
+them run yet. `# PROPOSED:` marks what isn't decided.
+:::
+
+One graph can hold several molecules: the reactants of a bimolecular reaction, or a complex.
+These are its **fragments**. Each has its own charge and spin, and the graph has the totals.
+
+## Charge and spin
+
+`spin` is 2S, the multiplicity minus one. It is often the number of unpaired electrons, but
+not always: N unpaired electrons can couple to a spin of N, N − 2, N − 4, and so on. Two
+doublet radicals form a triplet (2) or a singlet (0), and a bond between them forms on the
+singlet surface.
+
+So the total charge is the sum of the fragment charges, but the total spin is a separate
+choice, among the values the fragment spins can couple to:
+
+| fragments | fragment spins | possible totals |
+|---|---|---|
+| CH3 + CH3 | 1, 1 | 0, 2 |
+| O + H2 | 2, 0 | 2 |
+| CH3 + O2 | 1, 2 | 1, 3 |
+
+## A graph's fragments
+
+`fragments` gives the molecules as connected graphs. Each numbers its atoms from 0, and
+`fragment_atoms` says which atoms of the whole graph they are:
+
+```python
+g = pm.from_smiles("[CH3].[O][O]", spin=1)
+
+g.charge, g.spin          # (0, 1): the totals
+g.fragment_charges        # (0, 0)
+g.fragment_spins          # (1, 2)
+g.fragment_atoms          # ((0, 3, 4, 5), (1, 2))
+
+ch3, o2 = g.fragments
+ch3.spin, o2.spin         # (1, 2)
+ch3 == pm.from_smiles("[CH3]")    # True
+```
+
+The fragments are in the order of their lowest atoms. A connected graph is its own only
+fragment, so code that loops over `fragments` needs no special case:
+
+```python
+ch3.fragments == (ch3,)   # True
+ch3.fragment_spins        # (1,)
+```
+
+`fragment_charges` and `fragment_spins` are fields, like `charge` and `spin`. `fragments` and
+`fragment_atoms` are properties, which follow from the fields and the bonds.
+
+## Joining molecules
+
+`combine` is the reverse of `fragments`. The atoms of each molecule follow those of the one
+before:
+
+```python
+ch3 = pm.from_smiles("[CH3]")
+o2 = pm.from_smiles("[O][O]")
+
+g = pm.combine([ch3, o2], spin=1)
+g.fragments == (ch3, o2)  # True
+g.fragment_atoms          # ((0, 1, 2, 3), (4, 5))
+
+pm.combine([ch3, o2], spin=0)     # GraphError: spins 1 and 2 couple to 1 or 3, not 0
+```
+
+```python
+# PROPOSED: without `spin`, the total is the lowest the fragments allow, in `combine`,
+# `from_smiles`, and the constructors
+pm.combine([ch3, ch3]).spin               # 0
+pm.from_smiles("[CH3].[CH3]").spin        # 0 (2 before)
+```
+
+## Reactions
+
+A reaction graph has one total charge and one total spin, those of its TS. Its `reactants`
+and `products` are each one graph in the TS's atom order, whose fragments are the molecules
+on that side:
+
+```python
+rct = pm.combine([pm.from_smiles("[O]"), pm.from_smiles("[H][H]")], spin=2)
+prd = pm.combine([pm.from_smiles("[OH]"), pm.from_smiles("[H]")], spin=2)
+(ts,) = pm.ts_graphs(rct, prd)
+
+ts.spin                           # 2
+ts.reactants == rct               # True
+ts.reactants.fragment_spins       # (2, 0): O, H2
+ts.products.fragment_spins        # (1, 1): OH, H
+ts.products.fragment_atoms        # ((0, 1), (2,))
+pm.reverse(ts).reactants == ts.products   # True
+```
+
+These properties replace the functions `pm.reactants(ts)` and `pm.products(ts)`. They are
+built from the bonds, the stereo, and four fields: `reactant_charges`, `reactant_spins`,
+`product_charges`, and `product_spins`.
+
+If no spin is given, a reaction gets the lowest one that both sides allow. O + H2 allows only
+2, and OH + H allows 0 or 2, so that reaction has spin 2. `from_reaction_smiles` follows this
+rule:
+
+```python
+pm.from_reaction_smiles("[O:1].[H:2][H:3]>>[O:1][H:2].[H:3]").spin    # 2
+```
+
+`ts_graphs` takes two graphs whose totals are already set, and they must agree. To leave the
+choice to the rule, it needs the separate molecules:
+
+```python
+# PROPOSED: lists of molecules, with the reaction's spin as an option
+o, h2, oh, h = (pm.from_smiles(smi) for smi in ["[O]", "[H][H]", "[OH]", "[H]"])
+pm.ts_graphs([o, h2], [oh, h])            # spin 2, the lowest that both sides allow
+pm.ts_graphs([o, h2], [oh, h], spin=2)    # the same, from a reaction table
+```
+
+## From the species and reaction tables
+
+AutoMech's species table gives each molecule's SMILES, charge, and spin, and its reaction
+table gives the molecules of each side by name, with the spin of the TS. Nothing is lost on
+the way to the TS graph:
+
+```python
+species = {                               # illustrative
+    "CH3": pm.from_smiles("[CH3]", charge=0, spin=1),
+    "O2": pm.from_smiles("[O][O]", charge=0, spin=2),
+    "CH3OO": pm.from_smiles("CO[O]", charge=0, spin=1),
+}
+rct = pm.combine([species["CH3"], species["O2"]], spin=1)
+(ts,) = pm.ts_graphs(rct, species["CH3OO"])
+
+ts.reactants.fragments == (species["CH3"], species["O2"])     # True
+```
+
+## Nothing is guessed
+
+Lewis structures, and the stereo sites read from them, are found for one fragment at a time,
+with its own charge and spin. Electrons never move between fragments, so CH3 + CH2OH with a
+total spin of 0 is two radicals, never CH3⁻ + CH2=OH⁺.
+
+A SMILES gives each fragment's charge and unpaired electrons as drawn. A geometry has only the
+totals, so for several molecules they must be given, in the order of the fragments:
+
+```python
+geo = pm.embed(g)                         # CH3 and O2, with charge 0 and spin 1
+
+pm.from_geometry(geo)                     # GraphError: 2 fragments; give their charges and spins
+pm.from_geometry(geo, fragment_charges=[0, 0], fragment_spins=[1, 2]) == g    # True
+```
+
+The constructors follow the same rule:
+
+```python
+pm.MolGraph(
+    symbols=["O", "H", "H"],
+    bonds=[(0, 1)],
+    spin=2,
+    fragment_charges=[0, 0],
+    fragment_spins=[1, 1],
+)
+```
+
+## Identity
+
+The fragment charges and spins are part of the graph, so they count in `==`, `isomorphism`,
+the canonical form, and the JSON. Radicals and ions with the same totals are different
+species, and the reactions that give them have different identities:
+
+```python
+radicals = pm.from_smiles("[CH3].[CH3]", spin=0)
+ions = pm.from_smiles("[CH3+].[CH3-]")
+
+(radicals.charge, radicals.spin) == (ions.charge, ions.spin)      # True
+pm.canonical_json(radicals) == pm.canonical_json(ions)            # False
+
+ethane = pm.from_smiles("CC")
+(homolysis,) = pm.ts_graphs(ethane, radicals)
+(heterolysis,) = pm.ts_graphs(ethane, ions)
+homolysis.breaking == heterolysis.breaking                        # True
+pm.canonical_json(homolysis) == pm.canonical_json(heterolysis)    # False
+```
+
+The JSON always has both fields, for a single molecule too:
+
+```python
+pm.to_json(pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)]))
+# '{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1,
+#   "fragment_charges":[0],"fragment_spins":[1]}'   (one line)
+```

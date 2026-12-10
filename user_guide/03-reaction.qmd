@@ -211,10 +211,5 @@ Planned: Phase 4 (`reacting_core`).
 core = pm.reacting_core(ts)     # atoms CREST freezes in a TS conformer search
 ```
 
-Each side may hold several molecules. Splitting a side into its molecules, each with its
-own atom map, is not planned yet:
-
-```python
-for mol, atom_map in pm.components(prd):   # PROPOSED: name and return type
-    ...
-```
+Each side may hold several molecules; [Several molecules](06-fragments.qmd) plans how a side is
+split into them.
