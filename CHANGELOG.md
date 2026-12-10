@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-09
+
 ### Changed
 
 - Pins `autogeom[rd]==0.0.9` (was `autogeom==0.0.6`): RDKit is an optional extra of
