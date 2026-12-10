@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   electrons and stereo marks, not its bond orders and formal charges, so any two SMILES
   of one molecule, and a SMILES and its geometry, give the same graph:
   `C[CH]C=CC=[O+][O-]` reads as `CC=CC=CO[O]`.
+- `rotors`, `umbrellas` and `symmetry_number` read the tied Lewis structures too: an atom
+  linear in some structure is linear (`C=C[C]=CC` has no rotor about C1-C2 or C2-C3),
+  and an atom is an umbrella centre only if it is one in every structure.
 
 ### Fixed
 

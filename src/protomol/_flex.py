@@ -16,7 +16,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict
 from rdkit import Chem
 
 from ._backend import to_smg
-from ._lewis import _lewis
+from ._lewis import _lewis_structures
 from ._reaction import products, reactants
 from ._stereo import AtropBond, PlanarBond
 from ._ts import _reacting_core
@@ -219,14 +219,22 @@ def _linear_atoms(g: _StereoGraph) -> set[int]:
 
 
 def _sp_atoms(gra: StereoMolGraph) -> set[int]:
-    """The atoms with a triple bond or two double bonds in a Lewis structure."""
-    mol = _lewis(gra)
+    """The atoms with a triple bond or two double bonds in some tied Lewis structure.
+
+    An atom linear in some tied structure counts as linear (P116, rule (a)).
+    """
     found: set[int] = set()
-    for atom in mol.GetAtoms():
-        orders = [b.GetBondTypeAsDouble() for b in atom.GetBonds()]
-        if 3 in orders or orders.count(2) >= 2:  # noqa: PLR2004
-            found.add(atom.GetIdx())
+    for mol in _structures(gra):
+        for atom in mol.GetAtoms():
+            orders = [b.GetBondTypeAsDouble() for b in atom.GetBonds()]
+            if 3 in orders or orders.count(2) >= 2:  # noqa: PLR2004
+                found.add(atom.GetIdx())
     return found
+
+
+def _structures(gra: StereoMolGraph) -> list[Chem.Mol]:
+    """The tied lowest-cost Lewis structures of a species graph (P110)."""
+    return _lewis_structures(gra.symbols, gra.bonds, charge=gra.charge, spin=gra.spin)
 
 
 def _held_bonds(g: _StereoGraph) -> set[_Pair]:
@@ -346,22 +354,33 @@ def _mapped(
 
 
 def _pyramidal_atoms(g: _StereoGraph) -> set[int]:
-    """Group-15 atoms with a lone pair and radical carbons, on either side."""
+    """Group-15 atoms with a lone pair and radical carbons, on either side.
+
+    On a side, an atom must be one in every tied Lewis structure (P116 (4)).
+    """
     sides = [g] if isinstance(g, StereoMolGraph) else [reactants(g), products(g)]
     found: set[int] = set()
     for side in sides:
-        for atom in _lewis(side).GetAtoms():
-            symbol = atom.GetSymbol()
-            radical = atom.GetNumRadicalElectrons()
-            lone = (
-                _PERIODIC_TABLE.GetNOuterElecs(atom.GetAtomicNum())
-                - atom.GetFormalCharge()
-                - atom.GetTotalValence()
-                - radical
+        found |= set.intersection(
+            *(
+                {i for i, atom in enumerate(mol.GetAtoms()) if _is_umbrella_atom(atom)}
+                for mol in _structures(side)
             )
-            if (symbol in _GROUP_15 and lone >= 2) or (symbol == "C" and radical):  # noqa: PLR2004
-                found.add(atom.GetIdx())
+        )
     return found
+
+
+def _is_umbrella_atom(atom: Chem.Atom) -> bool:
+    """Whether an atom is a group-15 atom with a lone pair or a radical carbon."""
+    symbol = atom.GetSymbol()
+    radical = atom.GetNumRadicalElectrons()
+    lone = (
+        _PERIODIC_TABLE.GetNOuterElecs(atom.GetAtomicNum())
+        - atom.GetFormalCharge()
+        - atom.GetTotalValence()
+        - radical
+    )
+    return (symbol in _GROUP_15 and lone >= 2) or (symbol == "C" and radical > 0)  # noqa: PLR2004
 
 
 def _held_atoms(g: _StereoGraph) -> set[int]:

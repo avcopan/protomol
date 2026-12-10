@@ -63,6 +63,8 @@ def test_reacting_core() -> None:
         ("C1CCCCC1", []),  # ring bonds: rigid
         ("C=C=C", []),  # the chain AtropBond holds the chain
         ("C#C", []),  # no neighbour beyond the chain's ends
+        # C2 is linear in the allene form [CH2]C=C=CC, tied with this one (P116)
+        ("C=C[C]=CC", [((3, 4), (9, 10, 11))]),
         # examples.species(): 2 CH3, the OH, and C1-C3 (7 atoms a side: C3's turns)
         (
             "C[C@@H](O)/C=C/C",
