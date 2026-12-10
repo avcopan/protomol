@@ -20,8 +20,8 @@ from autogeom.exc import GeometryConversionError
 from rdkit import Chem
 from rdkit.Chem import rdDistGeom
 
-from ._lewis import _lewis
-from ._smiles import _from_rdkit_mol
+from ._lewis import _lewis, _lewis_structures
+from ._smiles import _from_rdkit_mol, _has_twin_terminal_groups
 from ._stereo import (
     AtropBond,
     PlanarBond,
@@ -229,7 +229,7 @@ def embed(gra: MolGraph | StereoMolGraph) -> Geometry:
         if isinstance(gra, StereoMolGraph)
         else []
     )
-    mol = Chem.RWMol(_lewis(gra))
+    mol = Chem.RWMol(_embedded_lewis(gra, lss))
     tags = _set_stereo_tags(mol, lss)
     for seed in range(_EMBED_ATTEMPTS):
         params = rdDistGeom.ETKDGv3()
@@ -254,6 +254,32 @@ def embed(gra: MolGraph | StereoMolGraph) -> Geometry:
                 mol.GetAtomWithIdx(center).SetChiralTag(tags[center])
     msg = f"No embedding in {_EMBED_ATTEMPTS} attempts meets the LS of {gra}"
     raise GraphError(msg)
+
+
+def _embedded_lewis(gra: MolGraph | StereoMolGraph, lss: list[Stereo]) -> Chem.Mol:
+    """The Lewis structure to embed: `_lewis`'s, unless a tied one holds more LS.
+
+    ETKDG holds a determined `PlanarBond` only on a double bond, so of the tied
+    structures (P110) the first with the most of them double is taken, counting first
+    those without twin terminal groups (a trivial =CH2 holds itself): the one of a
+    radical's resonating bond (but-2-en-1-yl's C1=C2) that draws it double.
+    """
+    planar = [ls for ls in lss if isinstance(ls, PlanarBond) and not ls.chain]
+
+    def held(mol: Chem.Mol) -> tuple[int, int]:
+        double = [
+            ls
+            for ls in planar
+            if mol.GetBondBetweenAtoms(*ls.atoms[2:4]).GetBondType()
+            == Chem.BondType.DOUBLE
+        ]
+        return sum(not _has_twin_terminal_groups(gra, ls) for ls in double), len(double)
+
+    mol = _lewis(gra)
+    if not planar:
+        return mol
+    tied = _lewis_structures(gra.symbols, gra.bonds, charge=gra.charge, spin=gra.spin)
+    return max([mol, *tied], key=held)
 
 
 def _perceived_bonds(geo: Geometry) -> list[tuple[int, int]]:

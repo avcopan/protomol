@@ -100,8 +100,9 @@ the reactant's spin for the singlet channel:
 
 ```python
 >>> rct = pm.from_smiles("CCO")
->>> len(pm.ts_graphs(rct, pm.from_smiles("[CH2]O.[CH3]", spin=rct.spin)))
-1
+>>> channels = pm.ts_graphs(rct, pm.from_smiles("[CH2]O.[CH3]", spin=rct.spin))
+>>> {ts.breaking for ts in channels}  # C0-C1 breaks
+{((0, 1),)}
 
 ```
 

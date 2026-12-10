@@ -154,6 +154,11 @@ CASES = [
     Case("CC=C(C)C", "C1=C2:0", "a trivial double bond"),
     Case("C1=CCCCCC1", "C0=C1:0", "cycloheptene: a 7-ring holds it cis"),
     Case("C1=CCCCCCC1", "C0=C1?", "cyclooctene: an 8-ring may be trans"),
+    Case(
+        "O=C1C2=C[C]=CC=C12",
+        "C2=C3:0 C2=C7:0 C3=C4:0 C4=C5:0 C5=C6:0 C6=C7:0",
+        "the 3-ring fusion bond C2=C7 is double in one Kekulé structure (P110)",
+    ),
     Case("CC=NC", "C1=N2?", "an imine (N inversion ≈ 25 kcal/mol)"),
     Case("CC=NO", "C1=N2?", "an oxime"),
     Case("CC=C=CC", "C1=C3?", "an allene's chain LS stays (P45)"),
@@ -163,6 +168,7 @@ CASES = [
     Case("[CH2]C=CC", "C0=C1:0 C1=C2?", "but-2-en-1-yl"),
     Case("C[CH]C=CC", "C1=C2? C2=C3?", "pent-3-en-2-yl"),
     Case("CC=C[O]", "C1=C2?", "a vinoxy radical"),
+    Case("CC=N[O]", "C1=N2?", "an iminoxyl radical: tied with C[CH]N=O (P113)"),
     Case(
         "C[C]=CC",
         "",
@@ -171,7 +177,11 @@ CASES = [
     Case("[CH]=CC", "", "an alkenyl radical"),
     Case("C1=[C]CCCC1", "C0=C1:0", "an alkenyl radical in a small ring"),
     Case("C[C]=C=CC", "", "an allenyl radical: its chain LS is left out"),
-    Case("C=C[C]=CC", "C0=C1:0", "a dienyl radical's alkenyl bond"),
+    Case(
+        "C=C[C]=CC",
+        "C0=C1:0 C1=C3?",
+        "a dienyl radical: tied with its allene form, whose axis is a site (P116)",
+    ),
     # Alkenyl radicals with an N, O, F or Cl on the radical C keep their LS (P54, R5)
     Case("F[C]=CC", "C1=C2?", "an alpha-fluoro alkenyl radical (20 kcal/mol)"),
     Case("Cl[C]=CC", "C1=C2?", "an alpha-chloro alkenyl radical (11)"),
@@ -180,7 +190,11 @@ CASES = [
     Case("Cl/[C]=C/C", "C1=C2:0", "a given alpha-chloro alkenyl radical"),
     Case("F[C]=C(C)C", "C1=C2:0", "two equal methyls: trivial"),
     Case("S[C]=CC", "", "an alpha-thio alkenyl radical inverts fast (5)"),
-    Case("F[C]=C=CC", "C1=C3?", "an alpha-fluoro allenyl radical"),
+    Case(
+        "F[C]=C=CC",
+        "",
+        "an alpha-fluoro allenyl radical: linear in its propargyl form (P116, rule a)",
+    ),
     # Charged resonance
     Case("CC(=O)[O-]", "", "acetate: neither C-O bond has a substituent on O"),
     Case("C[N+](=O)[O-]", "", "nitromethane"),
@@ -219,19 +233,15 @@ CASES = [
     ),
     Case(
         "C[CH]C=CC=[O+][O-]",
-        "C1=C2? C2=C3? C3=C4? C4=O5?",
-        "an allylic radical with a carbonyl oxide",
+        "C1=C2? C3=C4?",
+        "the lowest-cost structure is a dienyl peroxy radical, CC=CC=CO[O] (P114)",
     ),
 ]
 
 # The cases each rule fixed were marked here (xfail) until it landed
 PENDING: dict[str, str] = {}
-# The round trip fails where `from_geometry`'s Lewis structure is another species than
-# the SMILES's: the geometry of this carbonyl oxide reads as a dienyl peroxy radical
-# (C=CC=CO[O]), which has no C2=C3 or C4=O5 bond
-PENDING_GEOMETRY = {
-    "C[CH]C=CC=[O+][O-]": "from_geometry reads it as a dienyl peroxy radical",
-}
+# The round trip fails where `from_geometry` reads another structure than the SMILES's
+PENDING_GEOMETRY: dict[str, str] = {}
 
 
 def _sites(g: pm.StereoMolGraph) -> str:
@@ -293,11 +303,9 @@ def test_from_geometry_sites(case: Case) -> None:
     assert back == filled, case.why
 
 
-# `low_t` re-perceives the sites on `_lewis`'s Lewis structure, so a rule that reads the
-# Lewis structure can differ from the SMILES's reading (open question 11)
-PENDING_LOW_T = {
-    "C[CH]C=CC=[O+][O-]": "_lewis reads it as a dienyl peroxy radical, C=CC=CO[O]",
-}
+# `low_t` re-perceives the sites from the graph's connectivity, charge and spin, as
+# `from_smiles` does (P114), so the two readings agree
+PENDING_LOW_T: dict[str, str] = {}
 
 
 @pytest.mark.parametrize("case", _params(CASES, PENDING_LOW_T))

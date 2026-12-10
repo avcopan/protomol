@@ -1,8 +1,10 @@
 """`from_smiles`: RDKit parses, stereomolgraph perceives the LS (P7, P16).
 
-protomol then puts one chain LS on each cumulated chain (P15), applies the low-T rules
-(P54: alkenyl radicals, pyramidal atoms and radicals, partial double bonds), fills in
-the trivial sites, and checks charge and spin.
+The sites are read over the tied lowest-cost Lewis structures of the connectivity,
+charge and spin (P110, P114), not the drawn one; the SMILES gives the parities. protomol
+puts one chain LS on each cumulated chain (P15), applies the low-T rules (P54: alkenyl
+radicals, pyramidal atoms and radicals, partial double bonds) over the structures
+(P116), fills in the trivial sites, and checks charge and spin.
 """
 
 import itertools
@@ -13,6 +15,7 @@ from pydantic import ValidationError
 from rdkit import Chem
 
 from ._backend import from_smg, to_smg
+from ._lewis import _lewis_structures
 from ._reaction import reaction_graph, relabel
 from ._stereo import (
     AtomStereo,
@@ -21,6 +24,7 @@ from ._stereo import (
     PlanarBond,
     Tetrahedral,
     isomers,
+    site,
 )
 from ._ts import _with_ts_slot
 from ._types import (
@@ -36,8 +40,9 @@ from ._types import (
 )
 from ._vendor.stereomolgraph.rdmol2graph import RDMol2StereoMolGraph
 
+# The tied Lewis structures stand in for the back end's resonance step (P110)
 _RDMOL_TO_SMG = RDMol2StereoMolGraph(
-    resonance=True, lone_pair_stereo=True, stereo_complete=False
+    resonance=False, lone_pair_stereo=True, stereo_complete=False
 )
 _PYRAMIDAL_SYMBOLS = frozenset({"N", "P", "As", "S", "Se"})
 _PYRAMIDAL_NEIGHBORS = 3
@@ -290,43 +295,78 @@ def _place_lone_pairs_like_implicit_hs(mol: Chem.Mol) -> None:
 def _from_rdkit_mol(mol: Chem.Mol, *, charge: int, spin: int) -> StereoMolGraph:
     """The stereo graph of an RDKit molecule with explicit H, in its atom order.
 
-    The low-T scheme `from_smiles` documents: stereomolgraph perceives the LS from the
-    Lewis structure, its resonance structures and the chiral tags, then the chain LS,
-    the linear-end rule, the alkenyl radicals, the pyramidal atoms and radicals, the
-    partial double bonds and the trivial sites. `from_geometry` shares it.
+    The low-T scheme `from_smiles` documents, read over the tied lowest-cost Lewis
+    structures of `mol`'s connectivity, charge and spin (P110, P114, P116): `mol`'s own
+    bond orders and formal charges are not read, only its chiral tags and bond
+    directions. stereomolgraph perceives the LS of each structure, then come the chain
+    LS, the linear-end rule, the alkenyl radicals, the pyramidal atoms and radicals,
+    the partial double bonds and the trivial sites. `from_geometry` and `low_t` share
+    it.
     """
     try:
-        gra = from_smg(_RDMOL_TO_SMG(mol), charge=charge, spin=spin)
-        linear = _linear_atoms(mol)
-        for chain in _cumulated_chains(mol):
+        drawn = from_smg(_RDMOL_TO_SMG(mol), charge=charge, spin=spin)
+        structures = _lewis_structures(
+            drawn.symbols, drawn.bonds, charge=charge, spin=spin
+        )
+        gra = _tied_sites(drawn, structures, charge=charge, spin=spin)
+        linear = set().union(*map(_linear_atoms, structures))
+        chains = set().union(*map(_cumulated_chains, structures))
+        for chain in sorted(chains):
             gra = _with_chain_stereo(gra, chain, linear, mol)
         gra = _without_linear_bond_stereo(gra, linear)
-        gra = _without_alkenyl_radical_bond_stereo(mol, gra)
-        gra = _with_pyramidal_lss(mol, gra)
-        gra = _with_partial_double_bond_lss(mol, gra)
-        gra = _without_three_ring_bond_stereo(mol, gra)
+        gra = _without_alkenyl_radical_bond_stereo(structures, gra)
+        gra = _with_pyramidal_lss(structures, gra)
+        gra = _with_partial_double_bond_lss(structures, gra)
+        gra = _without_three_ring_bond_stereo(structures, gra)
         return _fill_trivial_sites(gra)
     except ValidationError as err:
         raise GraphError(str(err)) from err
 
 
-def _cumulated_chains(mol: Chem.Mol) -> list[tuple[int, ...]]:
+def _tied_sites(
+    drawn: StereoMolGraph, structures: list[Chem.Mol], *, charge: int, spin: int
+) -> StereoMolGraph:
+    r"""The back end's LS over the tied structures, with the drawn molecule's parities.
+
+    A bond gets an LS if it is double in some structure (P116 (1)); an atom gets one
+    where `drawn` or a structure gives one. An LS of `drawn` with a parity (a chiral
+    tag, or a `/` and `\` on a bond that is double in some structure) replaces the
+    structures' undetermined one, and `drawn`'s atropisomeric bonds are kept.
+    """
+    tied = [from_smg(_RDMOL_TO_SMG(s), charge=charge, spin=spin) for s in structures]
+    lss: dict[int | tuple[int, int], AtomStereo | BondStereo] = {}
+    for g in tied:
+        for ls in (*g.atom_stereo, *g.bond_stereo):
+            if site(ls) not in lss or lss[site(ls)].parity is None:
+                lss[site(ls)] = ls
+    for ls in (*drawn.atom_stereo, *drawn.bond_stereo):
+        key = site(ls)
+        if (key not in lss and (isinstance(key, int) or isinstance(ls, AtropBond))) or (
+            key in lss and ls.parity is not None
+        ):
+            lss[key] = ls
+    bare = drawn
+    for ls in (*drawn.atom_stereo, *drawn.bond_stereo):
+        bare = remove_stereo(bare, site(ls))
+    return with_stereo(bare, *lss.values())
+
+
+def _cumulated_chains(mol: Chem.Mol) -> set[tuple[int, ...]]:
     """The maximal paths end1, inner…, end2 of ≥ 2 cumulated double bonds.
 
-    Inner atoms have two neighbours and two double bonds each, in the Kekulé form of
-    `mol`. A path runs from its lower-numbered end; the paths are sorted.
+    Inner atoms have two neighbours and two double bonds each, in `mol`'s Kekulé bond
+    orders (a structure of `_lewis_structures`). A path runs from its lower-numbered
+    end.
     """
-    kekule = Chem.Mol(mol)
-    Chem.Kekulize(kekule, clearAromaticFlags=True)
     double = nx.Graph()
     double.add_edges_from(
         (bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())
-        for bond in kekule.GetBonds()
+        for bond in mol.GetBonds()
         if bond.GetBondType() == Chem.BondType.DOUBLE
     )
     inner = {
         atom.GetIdx()
-        for atom in kekule.GetAtoms()
+        for atom in mol.GetAtoms()
         if atom.GetDegree() == 2  # noqa: PLR2004
         and double.has_node(atom.GetIdx())
         and double.degree(atom.GetIdx()) == 2  # noqa: PLR2004
@@ -340,15 +380,16 @@ def _cumulated_chains(mol: Chem.Mol) -> list[tuple[int, ...]]:
         chains.append(
             tuple(nx.shortest_path(double.subgraph(component | outer), end1, end2))
         )
-    return sorted(chains)
+    return set(chains)
 
 
 def _linear_atoms(mol: Chem.Mol) -> set[int]:
-    """The atoms RDKit calls sp in the SMILES's Lewis structure (steric number 2).
+    """The atoms RDKit calls sp in a Lewis structure (steric number 2).
 
     An end of a double bond or a cumulated chain can't carry stereo if it is linear:
     =C=, or the C of a ketene. The test is "not sp" rather than "sp2", because RDKit
     calls a radical centre such as allyl's CH2 sp3, though resonance makes it planar.
+    An atom linear in some tied structure counts as linear (P116, rule (a)).
     """
     sp = Chem.HybridizationType.SP
     return {atom.GetIdx() for atom in mol.GetAtoms() if atom.GetHybridization() == sp}
@@ -370,17 +411,18 @@ def _without_linear_bond_stereo(
 
 
 def _without_alkenyl_radical_bond_stereo(
-    mol: Chem.Mol, gra: StereoMolGraph
+    structures: list[Chem.Mol], gra: StereoMolGraph
 ) -> StereoMolGraph:
     """`gra` without the bond LS on an acyclic double bond with a radical end (L1648).
 
     An alkenyl radical's cis and trans forms interconvert over a low barrier, so the
     low-T scheme lumps them: the bond gets no LS. So does a chain whose end is a
-    radical centre (allenyl). The test is on `mol`'s Lewis structure: a resonating
-    bond of a π radical (allyl's C1=C2, written C=C[CH2]) is single there and keeps its
-    LS. In a ring the bond can't invert, and keeps it too. So does a bond whose radical
-    C bears an N, O, F or Cl (P54, R5), which raises the barrier from 3 to 11-20
-    kcal/mol: its LS is a `PlanarBond` with the unpaired electron in a `None` slot.
+    radical centre (allenyl). The radical must sit on an end of the bond or chain in
+    every tied structure (P116, rule (b)), and the bond be double there in one: a
+    radical resonating through a bond (allyl's C1=C2, vinoxy's C=C) keeps its LS. In a
+    ring the bond can't invert, and keeps it too. So does a bond whose radical C bears
+    an N, O, F or Cl (P54, R5), which raises the barrier from 3 to 11-20 kcal/mol: its
+    LS is a `PlanarBond` with the unpaired electron in a `None` slot.
     """
     for ls in gra.bond_stereo:
         end1, end2 = ls.atoms[2:4]
@@ -389,22 +431,34 @@ def _without_alkenyl_radical_bond_stereo(
             if ls.chain
             else ((end1, end2), (end2, end1))
         )
-        for end, next_ in firsts:
-            atom = mol.GetAtomWithIdx(end)
-            bond = mol.GetBondBetweenAtoms(end, next_)
-            if (
-                atom.GetNumRadicalElectrons() > 0
-                and bond.GetBondType() == Chem.BondType.DOUBLE
-                and not bond.IsInRing()
-                and not any(
-                    neighbor.GetSymbol() in _RADICAL_HETEROATOMS
-                    for neighbor in atom.GetNeighbors()
-                    if neighbor.GetIdx() != next_
-                )
-            ):
-                gra = remove_stereo(gra, (end1, end2))
-                break
+        if all(
+            any(
+                mol.GetAtomWithIdx(end).GetNumRadicalElectrons() for end in (end1, end2)
+            )
+            for mol in structures
+        ) and any(
+            _is_alkenyl_radical_end(mol, end, next_)
+            for mol in structures
+            for end, next_ in firsts
+        ):
+            gra = remove_stereo(gra, (end1, end2))
     return gra
+
+
+def _is_alkenyl_radical_end(mol: Chem.Mol, end: int, next_: int) -> bool:
+    """Whether `end` is a radical on an acyclic double bond to `next_` (R5)."""
+    atom = mol.GetAtomWithIdx(end)
+    bond = mol.GetBondBetweenAtoms(end, next_)
+    return (
+        atom.GetNumRadicalElectrons() > 0
+        and bond.GetBondType() == Chem.BondType.DOUBLE
+        and not bond.IsInRing()
+        and not any(
+            neighbor.GetSymbol() in _RADICAL_HETEROATOMS
+            for neighbor in atom.GetNeighbors()
+            if neighbor.GetIdx() != next_
+        )
+    )
 
 
 def _chain_stereo(
@@ -494,24 +548,23 @@ def _is_up(
 
 
 def _without_three_ring_bond_stereo(
-    mol: Chem.Mol, gra: StereoMolGraph
+    structures: list[Chem.Mol], gra: StereoMolGraph
 ) -> StereoMolGraph:
     """`gra` without the bond LS on a bond of a three-membered ring that is single.
 
-    A bond keeps its LS if it is double in the Kekulé form of `mol` (P106): the ring
-    holds a C=N (azirine) cis as firmly as a C=C (cyclopropene). The back end also finds
-    bond LS on single bonds through resonance: RDKit calls the oxadiaziridine ring
-    aromatic (three lone pairs make six π electrons), though its N are stereocentres
-    (P54, R1).
+    A bond keeps its LS if it is double in some tied structure (P106, P110): the ring
+    holds a C=N (azirine) cis as firmly as a C=C (cyclopropene). RDKit calls the
+    oxadiaziridine ring aromatic (three lone pairs make six π electrons), though its N
+    are stereocentres (P54, R1), and its single bonds get no LS.
     """
-    kekule = Chem.Mol(mol)
-    Chem.Kekulize(kekule, clearAromaticFlags=True)
     for ls in gra.bond_stereo:
         if ls.chain:
             continue
         end1, end2 = ls.atoms[2:4]
-        bond = kekule.GetBondBetweenAtoms(end1, end2)
-        if bond.IsInRingSize(3) and bond.GetBondType() != Chem.BondType.DOUBLE:
+        bonds = [mol.GetBondBetweenAtoms(end1, end2) for mol in structures]
+        if bonds[0].IsInRingSize(3) and all(
+            bond.GetBondType() != Chem.BondType.DOUBLE for bond in bonds
+        ):
             gra = remove_stereo(gra, (end1, end2))
     return gra
 
@@ -595,20 +648,29 @@ def _is_pyramidal_radical(atom: Chem.Atom) -> bool:
     )
 
 
-def _with_pyramidal_lss(mol: Chem.Mol, gra: StereoMolGraph) -> StereoMolGraph:
+def _with_pyramidal_lss(
+    structures: list[Chem.Mol], gra: StereoMolGraph
+) -> StereoMolGraph:
     """`gra` with a `Tetrahedral` with a `None` slot on exactly its pyramidal atoms.
 
     The pyramidal atoms are the lone-pair centres (`_is_pyramidal`) and the radical
-    centres (`_is_pyramidal_radical`), whose unpaired electron takes the `None` slot.
-    stereomolgraph gives one only for a chiral tag, which is kept (with its parity) on
-    a pyramidal atom and dropped elsewhere; each other pyramidal atom gets an
-    undetermined one.
+    centres (`_is_pyramidal_radical`), whose unpaired electron takes the `None` slot,
+    in every tied structure (P116 (4)): if one conjugates its lone pair or unpaired
+    electron, it is delocalized. stereomolgraph gives one only for a chiral tag, which
+    is kept (with its parity) on a pyramidal atom and dropped elsewhere; each other
+    pyramidal atom gets an undetermined one.
     """
-    pyramidal = {
-        atom.GetIdx()
-        for atom in mol.GetAtoms()
-        if _is_pyramidal(atom) or _is_pyramidal_radical(atom)
-    }
+    pyramidal = set.intersection(
+        *(
+            {
+                atom.GetIdx()
+                for atom in mol.GetAtoms()
+                if _is_pyramidal(atom) or _is_pyramidal_radical(atom)
+            }
+            for mol in structures
+        )
+    )
+    mol = structures[0]
     for ls in gra.atom_stereo:
         if None in ls.atoms and ls.atoms[0] not in pyramidal:
             gra = remove_stereo(gra, ls.atoms[0])
@@ -631,7 +693,9 @@ def _with_pyramidal_lss(mol: Chem.Mol, gra: StereoMolGraph) -> StereoMolGraph:
     )
 
 
-def _with_partial_double_bond_lss(mol: Chem.Mol, gra: StereoMolGraph) -> StereoMolGraph:
+def _with_partial_double_bond_lss(
+    structures: list[Chem.Mol], gra: StereoMolGraph
+) -> StereoMolGraph:
     """`gra` with a `PlanarBond` on each closed-shell partial double bond.
 
     Undetermined, except in a ring of fewer than 7 atoms, which holds it cis (lactams).
@@ -642,14 +706,17 @@ def _with_partial_double_bond_lss(mol: Chem.Mol, gra: StereoMolGraph) -> StereoM
     donors without one of those acceptors (enamines, anilines), O and S donors (esters,
     thioesters), amidines, or an N-acyl aziridine (its N is pyramidal: C-N ≈ 3). A
     bond that already has an LS keeps it. An end with one substituent (the O of a
-    nitroso group) has a `None` slot.
+    nitroso group) has a `None` slot. A bond is one if it matches in some tied
+    structure.
     """
     sites = {
         frozenset(match): match
+        for mol in structures
         for pattern in _PARTIAL_DOUBLE_BONDS
         for match in mol.GetSubstructMatches(pattern)
         if stereo_at(gra, match) is None
     }
+    mol = structures[0]
     lss = []
     for end1, end2 in sites.values():
         ring = _small_ring(mol, end1, end2)

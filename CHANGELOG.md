@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The low-T sites are read over all the lowest-cost Lewis structures of the
+  connectivity, charge and spin (`autogeom.rd.lewis_structures`), not over one, so they
+  no longer depend on which of several tied structures a solver or RDKit returns. A
+  bond gets a cis/trans LS if it is double in some structure; an atom that is linear in
+  some structure ends no bond or chain LS; an alkenyl radical's bond is lumped only if
+  the radical is on one of its ends in every structure; an atom is pyramidal only if it
+  is in every structure. So `C=C[C]=CC` gains the axial LS of its allene form
+  (`C0=C1:0 C1=C3?`), `F[C]=C=CC` loses its chain LS, and a single bond that RDKit calls
+  aromatic but no structure draws double (furan's C-O) has no LS.
+- `from_smiles` reads only the SMILES's atoms, connectivity, total charge, unpaired
+  electrons and stereo marks, not its bond orders and formal charges, so any two SMILES
+  of one molecule, and a SMILES and its geometry, give the same graph:
+  `C[CH]C=CC=[O+][O-]` reads as `CC=CC=CO[O]`.
+
 ### Fixed
 
 - In the low-T scheme, an N in a three-membered ring is a stereocentre even where RDKit
