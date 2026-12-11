@@ -3,7 +3,7 @@
 Stage 1 of `canonical_stress.py`. It needs qccodec and the Gaussian plugin, which are not
 in protomol's environment, so run it with the Python of the study-hifithermkin test env:
 
-    ~/code/am/study-hifithermkin/.pixi/envs/test/bin/python \
+    DATA_DIR=../data ../study-hifithermkin/.pixi/envs/test/bin/python \
         benchmarks/extract_rgd1_geometries.py --sample      # the 1 % sample
     ... benchmarks/extract_rgd1_geometries.py               # every species
 
@@ -11,7 +11,7 @@ Species are the `molN` of `RandP_smiles.txt` (inside `RGD1_rawoutput.zip`, read 
 nothing is unpacked). The geometry of `molN` is the last frame of `raw_output/RP/molN.out`,
 read with the Gaussian plugin. A species is skipped (status other than "ok", no
 coordinates) when it has no log in the sweep CSV, its log failed to parse, or its log has
-NImag > 0 (the `Gaussian parse sweep` in `~/proj/am/DATA.md`).
+NImag > 0 (the `Gaussian parse sweep` in `~/archive/proj/am/DATA.md`).
 
 Output: JSON lines (gzipped), one per species: `{id, status, symbols, coords}` with `id`
 ``molN`` and coordinates in angstrom. Resumable: a second run skips the ids in the file.
@@ -30,7 +30,9 @@ import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-DATA = Path(os.environ.get("DATA_DIR", Path.home() / "code/am/data"))
+if "DATA_DIR" not in os.environ:
+    sys.exit("DATA_DIR is not set: run this through pixi, which sets it to ../data")
+DATA = Path(os.environ["DATA_DIR"])
 RGD1_ZIP = DATA / "rgd1/RGD1_rawoutput.zip"
 SWEEP = DATA / "sweeps/gaussian-plugin-2026-11-24.csv"
 BOHR = 0.529177210903  # angstrom per bohr (CODATA 2018)

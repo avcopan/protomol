@@ -145,3 +145,7 @@ copier-update = "./scripts/copier-update.sh"
 hooks = "./scripts/hooks.sh"
 # Setup and initialize this repository (only run once)
 init = { cmd = "./scripts/init.sh" }
+
+[activation.env]
+# The data folder sits next to the repos (~/code/data), so the two move together
+DATA_DIR = "$PIXI_PROJECT_ROOT/../data"

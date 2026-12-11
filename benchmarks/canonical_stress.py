@@ -55,7 +55,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-DATA = Path(os.environ.get("DATA_DIR", Path.home() / "code/am/data"))
+if "DATA_DIR" not in os.environ:
+    sys.exit("DATA_DIR is not set: run this through pixi, which sets it to ../data")
+DATA = Path(os.environ["DATA_DIR"])
 RGD1_ZIP = DATA / "rgd1/RGD1_rawoutput.zip"
 STJOHN_SDF = DATA / "stjohn-radicals/20200415_radical_database.sdf.gz"
 SWEEPS = DATA / "sweeps"

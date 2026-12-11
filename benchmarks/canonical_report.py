@@ -11,7 +11,7 @@ Run it in protomol's dev env, again at any time (also while `run` is still going
 reads the file):
 
     pixi run -e dev python benchmarks/canonical_report.py \
-        --results ~/code/am/data/sweeps/canonical-2026-11-24.jsonl \
+        --results $DATA_DIR/sweeps/canonical-2026-11-24.jsonl \
         --report ~/proj/pm/reports/2026-11-canonical-stress-test.md
 
 Everything below the line `<!-- hand-written -->` in an existing report is kept when the
