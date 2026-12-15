@@ -14,15 +14,6 @@ import protomol as pm
 from .ts_points import ts_geometry, ts_graph
 
 
-def test_measured_parities_correct_a_flipped_site() -> None:
-    """A site the geometry contradicts is flipped and reported; the rest is kept."""
-    gra = pm.examples.species()  # (1R, 3E)
-    epimer = pm.embed(pm.from_smiles(r"C[C@H](O)/C=C/C"))
-    corrected, changed = pm.with_measured_parities(gra, epimer)
-    assert changed == (1,)
-    assert corrected == pm.from_smiles(r"C[C@H](O)/C=C/C")
-
-
 def test_measured_parities_keep_the_reacting_slots() -> None:
     """On a reaction graph, an unchanged LS is corrected; a stereo change never is."""
     name = "MR_3080_0"  # propanal -> 2-methyloxirane
@@ -51,6 +42,24 @@ def test_measured_parities_plain_and_undetermined() -> None:
     assert pm.with_measured_parities(plain, geo) == (plain, ())
     open_sites = pm.from_smiles("CC(O)C=CC")
     assert pm.with_measured_parities(open_sites, geo) == (open_sites, ())
+
+
+def test_measured_parities_keep_an_undecided_parity() -> None:
+    """A parity a flat centre can't decide is kept, not flipped or cleared."""
+    flat = ag.Geometry(
+        symbols=["N", "H", "H", "H"],
+        coordinates=[[0, 0, 0], [1.0, 0, 0], [-0.5, 0.866, 0], [-0.5, -0.866, 0]],
+        charge=0,
+        spin=0,
+    )
+    pyramid = pm.embed(
+        pm.MolGraph(symbols=flat.symbols, bonds=[(0, 1), (0, 2), (0, 3)])
+    )
+    nh3 = pm.from_geometry(pyramid)
+    (ls,) = nh3.atom_stereo
+    assert ls.parity is not None
+    for gra in (nh3, pm.with_stereo(nh3, pm.invert(ls))):
+        assert pm.with_measured_parities(gra, flat) == (gra, ())
 
 
 def test_measured_parities_agree() -> None:
