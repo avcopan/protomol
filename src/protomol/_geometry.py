@@ -157,9 +157,7 @@ def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
             `Tetrahedral`, `TrigonalBipyramidal`, `PlanarBond` and `AtropBond` are
             read).
     """
-    if tuple(geo.symbols) != gra.symbols:
-        msg = f"The geometry's atoms {geo.symbols} differ from the graph's"
-        raise GraphError(msg)
+    _check_symbols(gra, geo)
     changing: set[tuple[int, int]] = (
         {*gra.breaking, *gra.forming}
         if isinstance(gra, ReactionGraph | StereoReactionGraph)
@@ -195,6 +193,13 @@ def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
         reacting_bonds=tuple(reacting),
         stereo=tuple(stereo),
     )
+
+
+def _check_symbols(gra: AnyGraph, geo: Geometry) -> None:
+    """Raise a `GraphError` unless the geometry has the graph's atoms, in order."""
+    if tuple(geo.symbols) != gra.symbols:
+        msg = f"The geometry's atoms {geo.symbols} differ from the graph's"
+        raise GraphError(msg)
 
 
 def embed(gra: MolGraph | StereoMolGraph) -> Geometry:
@@ -370,9 +375,7 @@ def with_parities(
     Raises:
         GraphError: If the geometry's symbols differ from the graph's.
     """
-    if tuple(geo.symbols) != g.symbols:
-        msg = f"The geometry's atoms {geo.symbols} differ from the graph's"
-        raise GraphError(msg)
+    _check_symbols(g, geo)
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
     if isinstance(g, StereoReactionGraph):
         return _with_reaction_parities(g, xyz)
