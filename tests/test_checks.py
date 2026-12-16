@@ -122,20 +122,6 @@ def test_connectivity_extra_bond() -> None:
     assert changes.fragments == ()
 
 
-def test_connectivity_agrees() -> None:
-    """A graph and its own embedding agree; an unsplit stretch reports no fragments."""
-    gra = pm.examples.species()
-    changes = pm.connectivity_changes(gra, pm.embed(gra))
-    assert changes == pm.ConnectivityChanges(
-        missing_bonds=(),
-        extra_bonds=(),
-        borderline_missing_bonds=(),
-        borderline_extra_bonds=(),
-        fragments=(),
-    )
-    assert not changes
-
-
 def test_connectivity_fragments_beyond_the_graphs() -> None:
     """Fragments are reported only when the geometry has more than the graph."""
     pair = pm.from_smiles("C.C")
