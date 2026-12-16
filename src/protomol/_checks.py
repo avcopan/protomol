@@ -114,14 +114,10 @@ def with_measured_parities(
 ) -> tuple[AnyGraph, tuple[_Site, ...]]:
     """`gra` with each parity the geometry contradicts flipped, and the sites flipped.
 
-    Only the graph's own determined parities are read, with `from_geometry`'s readers:
-    no site is added or removed, an undetermined parity stays undetermined
-    (`with_parities` fills those), and a parity the coordinates don't decide (a flat
-    centre, a double bond twisted by about 90°) is kept. On a reaction graph, the LS
-    that don't change are read at the saddle point and the stereo changes are kept as
-    they are, since a geometry can't decide a reacting slot. A plain graph comes back
-    as it is. The sites that changed are in site order, as `geometry_mismatches` gives
-    them.
+    Only the graph's determined parities are re-read: an undetermined one stays so
+    (`with_parities` fills those), and one the coordinates can't decide is kept. A
+    reaction graph's stereo changes are left as they are, and a plain graph comes back
+    unchanged. The flipped sites are in site order.
 
     >>> from protomol import embed, examples, from_smiles
     >>> gra = examples.species()
@@ -154,18 +150,13 @@ def with_measured_parities(
 def connectivity_changes(
     gra: MolGraph | StereoMolGraph, geo: Geometry, *, margin: float = 0.1
 ) -> ConnectivityChanges:
-    """The bonds a species graph and its geometry disagree on, atom i on atom i.
+    """The bonds a species graph and its geometry disagree on.
 
     The geometry's bonds are perceived as `from_geometry` perceives them: below 1.3
-    times the covalent-radius sum, with valences capped. A disagreement is clear when
-    the distance is beyond the cutoff by more than `margin` (in units of the radius
-    sum): a missing bond longer than 1.3 + `margin` times the sum (a C-C bond stretched
-    to 2.5 A is 1.67 times it), an extra bond shorter than 1.3 - `margin` times it.
-    The rest are borderline, as is a graph's bond the valence cap drops. A short
-    contact the cap drops that the graph doesn't have either is not reported. When the
-    geometry splits into more fragments than the graph has, its fragments are reported,
-    so a caller can tell whether a perceived graph could be given their charges and
-    spins.
+    times the covalent-radius sum, with valences capped. A missing bond is clear beyond
+    1.3 + `margin` times the sum, and an extra bond within 1.3 - `margin` times it; the
+    rest are borderline, including a graph's bond the valence cap drops. The
+    geometry's fragments are reported when it has more than the graph.
 
     >>> from protomol import embed, examples
     >>> gra = examples.species()
