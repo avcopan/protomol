@@ -22,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     atoms aren't each among the other's nearest non-bonded atoms, and the breaking
     bonds that aren't stretched or are severed.
 
+### Changed
+
+- `with_stereo` accepts a union argument (`AnyGraph`) when every item is an LS. Typing
+  only.
+
 ## [0.0.6] - 2026-12-09
 
 ### Changed

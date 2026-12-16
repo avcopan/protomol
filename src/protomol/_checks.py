@@ -160,9 +160,6 @@ def with_measured_parities(
         return gra, ()
     read.sort(key=lambda ls: _site_key(site(ls)))
     changed = tuple(site(ls) for ls in read)
-    # One call per overload of `with_stereo`, which doesn't take the union
-    if isinstance(gra, StereoMolGraph):
-        return with_stereo(gra, *read), changed
     return with_stereo(gra, *read), changed
 
 
