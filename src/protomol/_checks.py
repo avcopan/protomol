@@ -156,8 +156,6 @@ def with_measured_parities(
         measured = _read(ls, xyz)
         if measured.parity is not None and measured != ls:
             corrections.append(measured)
-    if not corrections:
-        return gra, ()
     corrections.sort(key=lambda ls: _site_key(site(ls)))
     changed = tuple(site(ls) for ls in corrections)
     return with_stereo(gra, *corrections), changed
