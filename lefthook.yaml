@@ -1,3 +1,10 @@
+# Print only the summary and the output of failing steps, to keep commits readable for
+# people and agents. `LEFTHOOK_OUTPUT` overrides the list, e.g.
+# `LEFTHOOK_OUTPUT=summary,success,failure,execution_out` also shows passing output.
+output:
+  - summary
+  - failure
+
 # Commands are run in the order of their names. Commands tagged "check" are also run by
 # `pixi run pre-commit-check`, which skips the tests (see pixi.toml).
 # To keep commits fast, the hook skips tests marked `slow` and `test-lowest`: CI runs both,
@@ -42,6 +49,9 @@ pre-commit:
       run: pixi run -e dev workflows
       tags: [check]
 
+    # `git diff --exit-code` fails if a tracked file differs from the index, e.g. because a
+    # step above reformatted it. It is meant to pass only during a commit, after `git add`:
+    # while changes are unstaged (e.g. `pixi run pre-commit` on work in progress), it fails.
     9-check-clean:
       run: git diff --exit-code
       tags: [check]
