@@ -122,7 +122,7 @@ is pulled to 2.5 Å, then to just past the cutoff:
 >>> severed = pm.connectivity_changes(ethane, stretched(2.5))
 >>> severed.missing_bonds, severed.fragments
 (((0, 1),), ((0, 2, 3, 4), (1, 5, 6, 7)))
->>> pm.connectivity_changes(ethane, stretched(2.0)).borderline_bonds
+>>> pm.connectivity_changes(ethane, stretched(2.0)).borderline_missing_bonds
 ((0, 1),)
 
 ```

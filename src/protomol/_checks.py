@@ -51,15 +51,18 @@ class ConnectivityChanges:
     Attributes:
         missing_bonds: The graph's bonds that are clearly broken in the geometry.
         extra_bonds: The geometry's bonds that the graph clearly doesn't have.
-        borderline_bonds: The bonds the two disagree on that are near the cutoff,
-            missing or extra: the cases a better cutoff could decide either way.
+        borderline_missing_bonds: The graph's bonds that are broken in the geometry,
+            but near the cutoff.
+        borderline_extra_bonds: The geometry's bonds that the graph doesn't have,
+            near the cutoff.
         fragments: The geometry's fragments, as sorted atom tuples ordered by their
             lowest atom, if it has more than the graph; else empty.
     """
 
     missing_bonds: tuple[_Bond, ...]
     extra_bonds: tuple[_Bond, ...]
-    borderline_bonds: tuple[_Bond, ...]
+    borderline_missing_bonds: tuple[_Bond, ...]
+    borderline_extra_bonds: tuple[_Bond, ...]
     fragments: tuple[tuple[int, ...], ...]
 
     def __bool__(self) -> bool:
@@ -67,7 +70,8 @@ class ConnectivityChanges:
         return bool(
             self.missing_bonds
             or self.extra_bonds
-            or self.borderline_bonds
+            or self.borderline_missing_bonds
+            or self.borderline_extra_bonds
             or self.fragments
         )
 
@@ -181,8 +185,8 @@ def connectivity_changes(
     >>> from protomol import embed, examples
     >>> gra = examples.species()
     >>> connectivity_changes(gra, embed(gra))  # doctest: +NORMALIZE_WHITESPACE
-    ConnectivityChanges(missing_bonds=(), extra_bonds=(), borderline_bonds=(),
-                        fragments=())
+    ConnectivityChanges(missing_bonds=(), extra_bonds=(), borderline_missing_bonds=(),
+                        borderline_extra_bonds=(), fragments=())
 
     Raises:
         TypeError: For a reaction graph (see `saddle_point_mismatches`).
@@ -202,13 +206,13 @@ def connectivity_changes(
     extra = sorted(found - have)
     clear_missing = [b for b in missing if ratios[b] > _BOND_CUTOFF + margin]
     clear_extra = [b for b in extra if ratios[b] < _BOND_CUTOFF - margin]
-    borderline = sorted({*missing, *extra} - {*clear_missing, *clear_extra})
     natoms = len(gra.symbols)
     split = _fragments(natoms, found)
     return ConnectivityChanges(
         missing_bonds=tuple(clear_missing),
         extra_bonds=tuple(clear_extra),
-        borderline_bonds=tuple(borderline),
+        borderline_missing_bonds=tuple(b for b in missing if b not in clear_missing),
+        borderline_extra_bonds=tuple(b for b in extra if b not in clear_extra),
         fragments=split if len(split) > len(_fragments(natoms, have)) else (),
     )
 

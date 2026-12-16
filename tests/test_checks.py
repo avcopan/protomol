@@ -94,7 +94,7 @@ def test_connectivity_severed_bond() -> None:
     changes = pm.connectivity_changes(ETHANE, _ethane_at(2.5))
     assert changes.missing_bonds == ((0, 1),)
     assert changes.extra_bonds == ()
-    assert changes.borderline_bonds == ()
+    assert changes.borderline_missing_bonds == ()
     assert changes.fragments == ((0, 2, 3, 4), (1, 5, 6, 7))
     assert changes
 
@@ -103,11 +103,11 @@ def test_connectivity_borderline_bond() -> None:
     """A bond just past the 1.3x cutoff is borderline, not a clear change."""
     changes = pm.connectivity_changes(ETHANE, _ethane_at(1.35 * 1.5))
     assert changes.missing_bonds == ()
-    assert changes.borderline_bonds == ((0, 1),)
+    assert changes.borderline_missing_bonds == ((0, 1),)
     # Inside the margin as given, but clear with a narrower one
     narrow = pm.connectivity_changes(ETHANE, _ethane_at(1.35 * 1.5), margin=0.02)
     assert narrow.missing_bonds == ((0, 1),)
-    assert narrow.borderline_bonds == ()
+    assert narrow.borderline_missing_bonds == ()
 
 
 def test_connectivity_extra_bond() -> None:
@@ -117,7 +117,8 @@ def test_connectivity_extra_bond() -> None:
     changes = pm.connectivity_changes(gra, geo)
     assert changes.missing_bonds == ((1, 2),)
     assert changes.extra_bonds == ((0, 2),)
-    assert changes.borderline_bonds == ()
+    assert changes.borderline_missing_bonds == ()
+    assert changes.borderline_extra_bonds == ()
     assert changes.fragments == ()
 
 
@@ -126,7 +127,11 @@ def test_connectivity_agrees() -> None:
     gra = pm.examples.species()
     changes = pm.connectivity_changes(gra, pm.embed(gra))
     assert changes == pm.ConnectivityChanges(
-        missing_bonds=(), extra_bonds=(), borderline_bonds=(), fragments=()
+        missing_bonds=(),
+        extra_bonds=(),
+        borderline_missing_bonds=(),
+        borderline_extra_bonds=(),
+        fragments=(),
     )
     assert not changes
 
