@@ -8,7 +8,7 @@ disagree as data, so a caller decides what to do with it (autostorage ADR 0001).
 saddle point (prior art: automol's `geometry_matches` and `could_be_forming_bond`).
 """
 
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from typing import overload
 
 import networkx as nx
@@ -67,13 +67,7 @@ class ConnectivityChanges:
 
     def __bool__(self) -> bool:
         """True if the graph and the geometry disagree anywhere."""
-        return bool(
-            self.missing_bonds
-            or self.extra_bonds
-            or self.borderline_missing_bonds
-            or self.borderline_extra_bonds
-            or self.fragments
-        )
+        return any(astuple(self))
 
 
 @dataclass(frozen=True)
@@ -96,11 +90,7 @@ class SaddlePointMismatches:
 
     def __bool__(self) -> bool:
         """True if the graph and the saddle point disagree anywhere."""
-        return bool(
-            self.distant_forming_bonds
-            or self.unstretched_breaking_bonds
-            or self.severed_breaking_bonds
-        )
+        return any(astuple(self))
 
 
 @overload
