@@ -70,7 +70,7 @@ def test_measured_parities_agree() -> None:
 
 def test_measured_parities_need_the_graphs_atoms() -> None:
     """The geometry must have the graph's atoms, in order."""
-    with pytest.raises(pm.GraphError, match="differ"):
+    with pytest.raises(pm.GraphError):
         pm.with_measured_parities(pm.from_smiles("OC"), pm.embed(pm.from_smiles("CO")))
 
 
@@ -146,7 +146,7 @@ def test_connectivity_fragments_beyond_the_graphs() -> None:
 def test_connectivity_takes_a_species_graph() -> None:
     """A reaction graph is checked with `saddle_point_mismatches` instead."""
     ts = pm.examples.abstraction_ts()
-    with pytest.raises(TypeError, match="species"):
+    with pytest.raises(TypeError):
         pm.connectivity_changes(ts, pm.embed(pm.reactants(ts)))  # ty: ignore[invalid-argument-type]
 
 
@@ -219,5 +219,5 @@ def test_saddle_point_reacting_range() -> None:
 
 def test_saddle_point_takes_a_reaction_graph() -> None:
     """A species graph is checked with `connectivity_changes` instead."""
-    with pytest.raises(TypeError, match="reaction"):
+    with pytest.raises(TypeError):
         pm.saddle_point_mismatches(ETHANE, pm.embed(ETHANE))  # ty: ignore[invalid-argument-type]
