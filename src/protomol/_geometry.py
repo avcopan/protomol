@@ -165,8 +165,8 @@ def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
         if isinstance(gra, ReactionGraph | StereoReactionGraph)
         else set()
     )
-    have = set(gra.bonds) - changing
-    found = set(_perceived_bonds(geo)) - changing
+    graph_bonds = set(gra.bonds) - changing
+    geo_bonds = set(_perceived_bonds(geo)) - changing
     ratios = _radius_ratios(geo)
     reacting = [
         b
@@ -182,12 +182,12 @@ def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
         for ls in sorted(lss, key=lambda ls: _site_key(site(ls))):
             if ls.parity is None:
                 continue
-            read = _ls_from_coords(ls, xyz)
-            if read.parity is not None and read != ls:
+            measured = _ls_from_coords(ls, xyz)
+            if measured.parity is not None and measured != ls:
                 stereo.append(site(ls))
     return GeometryMismatches(
-        missing_bonds=tuple(sorted(have - found)),
-        extra_bonds=tuple(sorted(found - have)),
+        missing_bonds=tuple(sorted(graph_bonds - geo_bonds)),
+        extra_bonds=tuple(sorted(geo_bonds - graph_bonds)),
         reacting_bonds=tuple(reacting),
         stereo=tuple(stereo),
     )

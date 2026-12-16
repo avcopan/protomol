@@ -149,18 +149,18 @@ def with_measured_parities(
     if isinstance(gra, MolGraph | ReactionGraph):
         return gra, ()
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
-    read: list[_LS] = []
+    corrections: list[_LS] = []
     for ls in (*gra.atom_stereo, *gra.bond_stereo):
         if ls.parity is None:
             continue
-        got = _read(ls, xyz)
-        if got.parity is not None and got != ls:
-            read.append(got)
-    if not read:
+        measured = _read(ls, xyz)
+        if measured.parity is not None and measured != ls:
+            corrections.append(measured)
+    if not corrections:
         return gra, ()
-    read.sort(key=lambda ls: _site_key(site(ls)))
-    changed = tuple(site(ls) for ls in read)
-    return with_stereo(gra, *read), changed
+    corrections.sort(key=lambda ls: _site_key(site(ls)))
+    changed = tuple(site(ls) for ls in corrections)
+    return with_stereo(gra, *corrections), changed
 
 
 def connectivity_changes(
@@ -196,21 +196,22 @@ def connectivity_changes(
         )
         raise TypeError(msg)
     _check_symbols(gra, geo)
-    have = set(gra.bonds)
-    found = set(_perceived_bonds(geo))
+    graph_bonds = set(gra.bonds)
+    geo_bonds = set(_perceived_bonds(geo))
     ratios = _radius_ratios(geo)
-    missing = sorted(have - found)
-    extra = sorted(found - have)
+    missing = sorted(graph_bonds - geo_bonds)
+    extra = sorted(geo_bonds - graph_bonds)
     clear_missing = [b for b in missing if ratios[b] > _BOND_CUTOFF + margin]
     clear_extra = [b for b in extra if ratios[b] < _BOND_CUTOFF - margin]
     natoms = len(gra.symbols)
-    split = _fragments(natoms, found)
+    graph_fragments = _fragments(natoms, graph_bonds)
+    geo_fragments = _fragments(natoms, geo_bonds)
     return ConnectivityChanges(
         missing_bonds=tuple(clear_missing),
         extra_bonds=tuple(clear_extra),
         borderline_missing_bonds=tuple(b for b in missing if b not in clear_missing),
         borderline_extra_bonds=tuple(b for b in extra if b not in clear_extra),
-        fragments=split if len(split) > len(_fragments(natoms, have)) else (),
+        fragments=geo_fragments if len(geo_fragments) > len(graph_fragments) else (),
     )
 
 
