@@ -85,7 +85,7 @@ class SaddlePointMismatches:
 
     Attributes:
         distant_forming_bonds: Forming bonds whose atoms aren't each among the other's
-            nearest non-bonded atoms: the incoming atom isn't where the graph says.
+            nearest non-bonded atoms.
         unstretched_breaking_bonds: Breaking bonds no longer than a full bond.
         severed_breaking_bonds: Breaking bonds already broken.
     """
