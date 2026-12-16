@@ -46,7 +46,8 @@ from ._types import (
 )
 from ._vendor.stereomolgraph.coords import handedness
 
-type _Coords = np.ndarray[tuple[int, int], np.dtype[np.float64]]
+type _Coords = np.ndarray[tuple[int, int], np.dtype[np.float64]]  # (n, 3)
+type _PairMatrix = np.ndarray[tuple[int, int], np.dtype[np.float64]]  # (n, n)
 type _Vector = np.ndarray[tuple[int], np.dtype[np.float64]]
 
 # Below these, a centre is flat or a bond twisted by about 90° (no parity is read)
@@ -265,7 +266,7 @@ def _perceived_bonds(geo: Geometry) -> list[tuple[int, int]]:
     return [(int(i), int(j)) for i, j in zip(*np.nonzero(np.triu(amat)), strict=True)]
 
 
-def _radius_ratios(geo: Geometry) -> _Coords:
+def _radius_ratios(geo: Geometry) -> _PairMatrix:
     """Each pair's distance over its covalent-radius sum, as an (n, n) matrix."""
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
     radii = np.asarray(geo.covalent_radii, dtype=np.float64)
