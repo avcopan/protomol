@@ -46,7 +46,8 @@ from ._types import (
 )
 from ._vendor.stereomolgraph.coords import handedness
 
-type _Coords = np.ndarray[tuple[int, int], np.dtype[np.float64]]
+type _Coords = np.ndarray[tuple[int, int], np.dtype[np.float64]]  # (n, 3)
+type _PairMatrix = np.ndarray[tuple[int, int], np.dtype[np.float64]]  # (n, n)
 type _Vector = np.ndarray[tuple[int], np.dtype[np.float64]]
 
 # Below these, a centre is flat or a bond twisted by about 90° (no parity is read)
@@ -55,6 +56,8 @@ _MIN_COSINE = 0.3  # |cos| (planar) or |sin| (axial) of the dihedral between the
 # A breaking or forming bond's length at a TS, over the covalent-radius sum (P69)
 # (a full bond is up to about 1.03 times the sum with autogeom's radii)
 _REACTING_RANGE = (1.05, 2.0)
+# Bonded below this times the covalent-radius sum (`autogeom.adjacency_matrix`'s sigma)
+_BOND_CUTOFF = 1.3
 
 _EMBED_ATTEMPTS = 100  # ETKDG random seeds 0, 1, …
 _PYRAMID_HEIGHT = 0.35  # Å of a pyramidal centre above its neighbours' plane
@@ -157,27 +160,21 @@ def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
             `Tetrahedral`, `TrigonalBipyramidal`, `PlanarBond` and `AtropBond` are
             read).
     """
-    if tuple(geo.symbols) != gra.symbols:
-        msg = f"The geometry's atoms {geo.symbols} differ from the graph's"
-        raise GraphError(msg)
+    _check_symbols(gra, geo)
     changing: set[tuple[int, int]] = (
         {*gra.breaking, *gra.forming}
         if isinstance(gra, ReactionGraph | StereoReactionGraph)
         else set()
     )
-    have = set(gra.bonds) - changing
-    found = set(_perceived_bonds(geo)) - changing
-    xyz = np.asarray(geo.coordinates, dtype=np.float64)
-    radii = np.asarray(geo.covalent_radii, dtype=np.float64)
+    graph_bonds = set(gra.bonds) - changing
+    geo_bonds = set(_perceived_bonds(geo)) - changing
+    ratios = _radius_ratios(geo)
     reacting = [
-        (i, j)
-        for i, j in sorted(changing)
-        if not (
-            _REACTING_RANGE[0]
-            <= np.linalg.norm(xyz[i] - xyz[j]) / (radii[i] + radii[j])
-            <= _REACTING_RANGE[1]
-        )
+        b
+        for b in sorted(changing)
+        if not _REACTING_RANGE[0] <= ratios[b] <= _REACTING_RANGE[1]
     ]
+    xyz = np.asarray(geo.coordinates, dtype=np.float64)
     stereo: list[int | tuple[int, int]] = []
     if isinstance(gra, StereoMolGraph | StereoReactionGraph):
         lss: list[Stereo] = [*gra.atom_stereo, *gra.bond_stereo]
@@ -186,15 +183,22 @@ def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
         for ls in sorted(lss, key=lambda ls: _site_key(site(ls))):
             if ls.parity is None:
                 continue
-            read = _ls_from_coords(ls, xyz)
-            if read.parity is not None and read != ls:
+            measured = _ls_from_coords(ls, xyz)
+            if measured.parity is not None and measured != ls:
                 stereo.append(site(ls))
     return GeometryMismatches(
-        missing_bonds=tuple(sorted(have - found)),
-        extra_bonds=tuple(sorted(found - have)),
+        missing_bonds=tuple(sorted(graph_bonds - geo_bonds)),
+        extra_bonds=tuple(sorted(geo_bonds - graph_bonds)),
         reacting_bonds=tuple(reacting),
         stereo=tuple(stereo),
     )
+
+
+def _check_symbols(gra: AnyGraph, geo: Geometry) -> None:
+    """Raise a `GraphError` unless the geometry has the graph's atoms, in order."""
+    if tuple(geo.symbols) != gra.symbols:
+        msg = f"The geometry's atoms {geo.symbols} differ from the graph's"
+        raise GraphError(msg)
 
 
 def embed(gra: MolGraph | StereoMolGraph) -> Geometry:
@@ -258,8 +262,16 @@ def embed(gra: MolGraph | StereoMolGraph) -> Geometry:
 
 def _perceived_bonds(geo: Geometry) -> list[tuple[int, int]]:
     """The geometry's bonds from covalent radii (valences capped), as sorted pairs."""
-    amat = adjacency_matrix(geo, enforce_valence=True)
+    amat = adjacency_matrix(geo, sigma=_BOND_CUTOFF, enforce_valence=True)
     return [(int(i), int(j)) for i, j in zip(*np.nonzero(np.triu(amat)), strict=True)]
+
+
+def _radius_ratios(geo: Geometry) -> _PairMatrix:
+    """Each pair's distance over its covalent-radius sum, as an (n, n) matrix."""
+    xyz = np.asarray(geo.coordinates, dtype=np.float64)
+    radii = np.asarray(geo.covalent_radii, dtype=np.float64)
+    dists = np.linalg.norm(xyz[:, None, :] - xyz[None, :, :], axis=-1)
+    return dists / (radii[:, None] + radii[None, :])
 
 
 def _set_stereo_tags(mol: Chem.RWMol, lss: list[Stereo]) -> dict[int, Chem.ChiralType]:
@@ -370,9 +382,7 @@ def with_parities(
     Raises:
         GraphError: If the geometry's symbols differ from the graph's.
     """
-    if tuple(geo.symbols) != g.symbols:
-        msg = f"The geometry's atoms {geo.symbols} differ from the graph's"
-        raise GraphError(msg)
+    _check_symbols(g, geo)
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
     if isinstance(g, StereoReactionGraph):
         return _with_reaction_parities(g, xyz)

@@ -12,6 +12,13 @@ from ._canon import (
     is_chiral,
 )
 from ._ccv import ts_graphs
+from ._checks import (
+    ConnectivityChanges,
+    SaddlePointMismatches,
+    connectivity_changes,
+    saddle_point_mismatches,
+    with_measured_parities,
+)
 from ._compare import deduplicate, isomorphism
 from ._display import display
 from ._flex import (
@@ -76,6 +83,7 @@ __all__ = [
     "AtomStereo",
     "AtropBond",
     "BondStereo",
+    "ConnectivityChanges",
     "GeometryMismatches",
     "GraphError",
     "MolGraph",
@@ -83,6 +91,7 @@ __all__ = [
     "PlanarBond",
     "ReactionGraph",
     "Rotor",
+    "SaddlePointMismatches",
     "SquarePlanar",
     "Stereo",
     "StereoChange",
@@ -95,6 +104,7 @@ __all__ = [
     "canonical_enantiomer",
     "canonical_form",
     "canonical_json",
+    "connectivity_changes",
     "deduplicate",
     "display",
     "embed",
@@ -121,6 +131,7 @@ __all__ = [
     "reverse",
     "rings",
     "rotors",
+    "saddle_point_mismatches",
     "site",
     "stereo_at",
     "stereoisomers",
@@ -129,6 +140,7 @@ __all__ = [
     "transition_state",
     "ts_graphs",
     "umbrellas",
+    "with_measured_parities",
     "with_parities",
     "with_stereo",
     "without_stereo",

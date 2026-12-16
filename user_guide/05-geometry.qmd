@@ -83,3 +83,61 @@ the enantiomer:
 True
 
 ```
+
+## Checking an assigned graph
+
+A store that keeps the graph a caller assigned to a structure (AutoStorage's assigned graphs)
+checks it against the structure, and records each disagreement rather than refusing the
+structure. Three checks report as data.
+
+**Stereo at the graph's own sites.** `with_measured_parities` re-reads each determined
+parity and flips the ones the structure contradicts, returning the corrected graph and the
+sites it changed. No site is added, an undetermined parity stays open, and a reaction graph's
+stereo changes are never touched, since a saddle point can't decide them:
+
+```python
+>>> epimer = pm.embed(pm.from_smiles(r"C[C@H](O)/C=C/C"))
+>>> corrected, changed = pm.with_measured_parities(smg, epimer)
+>>> changed
+(1,)
+>>> corrected == pm.from_smiles(r"C[C@H](O)/C=C/C")
+True
+
+```
+
+**Connectivity of a species graph.** `connectivity_changes` compares the bonds with the ones
+`from_geometry` perceives (below 1.3 times the covalent-radius sum). A disagreement more than
+`margin` (0.1) from that cutoff is clear; one nearer is borderline. If the structure splits
+into more fragments than the graph has, the fragments are reported. Here ethane's C-C bond
+is pulled to 2.5 Å, then to just past the cutoff:
+
+```python
+>>> import numpy as np
+>>> ethane = pm.from_smiles("CC")
+>>> def stretched(length):
+...     geo = pm.embed(ethane)
+...     xyz = np.array(geo.coordinates)
+...     xyz[[1, 5, 6, 7]] += (length / np.linalg.norm(xyz[1] - xyz[0]) - 1) * (xyz[1] - xyz[0])
+...     return ag.Geometry(symbols=geo.symbols, coordinates=xyz, charge=0, spin=0)
+>>> severed = pm.connectivity_changes(ethane, stretched(2.5))
+>>> severed.missing_bonds, severed.fragments
+(((0, 1),), ((0, 2, 3, 4), (1, 5, 6, 7)))
+>>> pm.connectivity_changes(ethane, stretched(2.0)).borderline_missing_bonds
+((0, 1),)
+
+```
+
+**A reactive saddle point.** `saddle_point_mismatches` checks a reaction graph's bond
+changes: each forming bond's atoms are among each other's nearest non-bonded atoms, and each
+breaking bond is stretched but not severed. A minimum of the reactants fails, with the reason
+in the field it lands in:
+
+```python
+>>> ts = pm.examples.abstraction_ts()  # C0-H3 breaks, O2-H3 forms
+>>> pm.saddle_point_mismatches(ts, pm.embed(pm.reactants(ts))).unstretched_breaking_bonds
+((0, 3),)
+
+```
+
+Each check has thresholds as keyword arguments, and `geometry_mismatches` still compares the
+rest of a reaction graph (its other bonds and stereo).

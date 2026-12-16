@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Graph-geometry checks for assigned graphs (avcopan/protomol#13), each reporting as data:
+  - `with_measured_parities(gra, geo)`: `gra` with each determined parity the geometry
+    contradicts flipped, and the sites flipped. No site is added, an undetermined parity
+    stays undetermined, and a reaction graph's stereo changes are never touched. A plain
+    graph comes back as it is.
+  - `connectivity_changes(gra, geo, *, margin=0.1)` for a species graph, giving
+    `ConnectivityChanges`: the clearly missing and extra bonds, the borderline missing
+    and extra ones (within `margin` of the 1.3 times radius-sum cutoff), and the
+    geometry's fragments if it has more than the graph.
+  - `saddle_point_mismatches(gra, geo, *, nearest_margin=0.2, reacting_range=(1.05,
+    2.0))` for a reaction graph, giving `SaddlePointMismatches`: the forming bonds whose
+    atoms aren't each among the other's nearest non-bonded atoms, and the breaking
+    bonds that aren't stretched or are severed.
+
+### Changed
+
+- `with_stereo` accepts a union argument (`AnyGraph`) when every item is an LS. Typing
+  only.
+
 ## [0.0.6] - 2026-12-09
 
 ### Changed

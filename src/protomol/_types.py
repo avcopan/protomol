@@ -303,6 +303,8 @@ def with_stereo(g: MolGraph | StereoMolGraph, *items: _LS) -> StereoMolGraph: ..
 def with_stereo(
     g: ReactionGraph | StereoReactionGraph, *items: _LS | StereoChange
 ) -> StereoReactionGraph: ...
+@overload
+def with_stereo(g: AnyGraph, *items: _LS) -> StereoMolGraph | StereoReactionGraph: ...
 def with_stereo(
     g: AnyGraph, *items: _LS | StereoChange
 ) -> StereoMolGraph | StereoReactionGraph:
