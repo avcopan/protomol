@@ -154,11 +154,11 @@ def _no_bond_change_channels(
 
 
 def _stereo_channels(
-    reactants: StereoMolGraph, products: StereoMolGraph, srg: StereoReactionGraph
+    reactants: StereoMolGraph, products: StereoMolGraph, gra: StereoReactionGraph
 ) -> list[StereoReactionGraph]:
     """The stereo-distinct versions of one channel whose sides match the inputs.
 
-    `srg` is the channel with one atom mapping. The changes at the sites its reaction
+    `gra` is the channel with one atom mapping. The changes at the sites its reaction
     touches (its centre, or a bond's end, is in a breaking or forming bond) get every
     configuration on each side; a side whose LS is undetermined stays undetermined.
     The other sites keep their reactant LS on both sides (P44: no stereo change at an
@@ -167,10 +167,10 @@ def _stereo_channels(
     Candidates are deduplicated, as in stereomolgraph's `generate_stereoisomers`, by
     frozen stereomolgraph graphs, whose hash and `==` are stereo-aware isomorphism.
     """
-    reacting = {atom for bond in (*srg.breaking, *srg.forming) for atom in bond}
+    reacting = {atom for bond in (*gra.breaking, *gra.forming) for atom in bond}
     touched: list[list[StereoChange]] = []
     untouched: list[Stereo] = []
-    for item in (*srg.atom_stereo, *srg.bond_stereo, *srg.stereo_changes):
+    for item in (*gra.atom_stereo, *gra.bond_stereo, *gra.stereo_changes):
         if isinstance(item, StereoChange):
             if _touches(item, reacting):
                 touched.append(_change_configurations(item))
@@ -181,7 +181,7 @@ def _stereo_channels(
 
     found: list[StereoReactionGraph] = []
     for changes in itertools.product(*touched):
-        cand = with_stereo(srg, *untouched, *changes)
+        cand = with_stereo(gra, *untouched, *changes)
         if (
             isomorphism(_reactants(cand), reactants) is not None
             and isomorphism(_products(cand), products) is not None

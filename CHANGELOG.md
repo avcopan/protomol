@@ -8,23 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `AtomPair` (`tuple[int, int]`), the public name for the atom pairs in signatures and
-  results (`ConnectivityChanges`, `SaddlePointMismatches`), which used private aliases
-  (avcopan/protomol#16).
+- `AtomPair` (`tuple[int, int]`), the public name for the atom pairs in signatures,
+  fields and results, which used private aliases (avcopan/protomol#16).
 
 ### Changed
 
-- The graph argument of every public function is positional-only and named `gra`;
-  passing it by keyword (`gra=`, `g=` or `srg=`) is no longer accepted
+- The graph arguments of public functions are positional-only: `gra` for one graph,
+  `gra1, gra2` for `isomorphism`, and `graphs` for `deduplicate`. Passing them by keyword
+  (`gra=`, `g=`, `srg=`, `g1=`) no longer works. `reaction_graph` and `ts_graphs` keep
+  their keyword-capable `reactant`/`product` arguments (avcopan/protomol#16).
+- Functions that return the graph type they're given have one signature with a type
+  parameter (`relabel[G: AnyGraph](gra: G, /, ...) -> G`) instead of one overload per
+  graph type, so a union argument type-checks too: `relabel`, `reverse`,
+  `canonical_form`, `canonical_direction`, `enantiomer`, `canonical_enantiomer`,
+  `remove_stereo` and `with_measured_parities`. `with_stereo` gains a first overload
+  that returns the stereo type it's given (avcopan/protomol#16).
+- No private names in public signatures or fields: an LS is `Stereo`, a site is
+  `int | AtomPair`, and each graph field shows its `Annotated` type
   (avcopan/protomol#16).
-- Functions that return the type they're given have one signature with a type parameter
-  (`relabel[G: AnyGraph](gra: G, /, ...) -> G`) instead of one overload per graph type.
-  The precise return type is kept, and a union argument now type-checks too. Affected:
-  `relabel`, `reverse`, `canonical_form`, `canonical_direction`, `enantiomer`,
-  `canonical_enantiomer`, `remove_stereo`, and `with_measured_parities` (two overloads,
-  down from four) (avcopan/protomol#16).
-- Public signatures use `Stereo` for an LS, and spell out a site as
-  `int | tuple[int, int]`, instead of private aliases (avcopan/protomol#16).
 
 ## [0.0.7] - 2026-12-16
 

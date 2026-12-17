@@ -21,11 +21,11 @@ from ._types import (
 
 
 def isomorphism[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)](
-    g1: G, g2: G
+    gra1: G, gra2: G, /
 ) -> tuple[int, ...] | None:
-    """An atom map `m` with `relabel(g1, m) == g2`, or None if there is none.
+    """An atom map `m` with `relabel(gra1, m) == gra2`, or None if there is none.
 
-    Atom k of `g2` is atom `m[k]` of `g1` (the direction of `relabel` and of
+    Atom k of `gra2` is atom `m[k]` of `gra1` (the direction of `relabel` and of
     `canonical_form`'s `atom_map`). Test the result with `is not None`: two empty graphs
     give `()`. Both graphs must be of one type (`GraphError` otherwise).
 
@@ -37,12 +37,12 @@ def isomorphism[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph
     >>> isomorphism(from_smiles("C[C@H](O)F"), from_smiles("C[C@@H](O)F")) is None
     True
     """
-    _check_one_type((g1, g2))
-    return _isomorphism(g1, g2, matchable(g1), matchable(g2))
+    _check_one_type((gra1, gra2))
+    return _isomorphism(gra1, gra2, matchable(gra1), matchable(gra2))
 
 
 def deduplicate[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)](
-    graphs: Iterable[G],
+    graphs: Iterable[G], /
 ) -> list[G]:
     """The first graph of each isomorphism class, in input order.
 
@@ -78,12 +78,12 @@ def _fingerprint(
 
 
 def _isomorphism(
-    g1: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph,
-    g2: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph,
+    gra1: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph,
+    gra2: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph,
     m1: Matchable,
     m2: Matchable,
 ) -> tuple[int, ...] | None:
-    if (g1.charge, g1.spin) != (g2.charge, g2.spin):
+    if (gra1.charge, gra1.spin) != (gra2.charge, gra2.spin):
         return None
     return vf2pp(m1, m2)
 

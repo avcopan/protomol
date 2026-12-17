@@ -34,6 +34,7 @@ from ._stereo import (
 from ._ts import _ts_sites, _ts_slot, _undetermined
 from ._types import (
     AnyGraph,
+    AtomPair,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -121,7 +122,7 @@ class GeometryMismatches:
     missing_bonds: tuple[tuple[int, int], ...]
     extra_bonds: tuple[tuple[int, int], ...]
     reacting_bonds: tuple[tuple[int, int], ...]
-    stereo: tuple[int | tuple[int, int], ...]
+    stereo: tuple[int | AtomPair, ...]
 
     def __bool__(self) -> bool:
         """True if the graph and the geometry disagree anywhere."""

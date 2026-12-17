@@ -101,11 +101,11 @@ def low_t(
         "breaking": gra.breaking,
         "forming": gra.forming,
     }
-    ts_gra = _with_ts_slot(
+    rxn = _with_ts_slot(
         StereoReactionGraph(**data, **_stereo_fields(items, reaction=True))
     )
     fixed = _fixed_sides(gra, rct, "reactant") | _fixed_sides(gra, prd, "product")
-    return _reaction_trivial(ts_gra, fixed)
+    return _reaction_trivial(rxn, fixed)
 
 
 def _low_t_species(gra: MolGraph | StereoMolGraph) -> StereoMolGraph:
@@ -121,9 +121,9 @@ def _low_t_species(gra: MolGraph | StereoMolGraph) -> StereoMolGraph:
     return StereoMolGraph(**_base_fields(gra), **_stereo_fields(lss, reaction=False))
 
 
-def _base_fields(g: _Graph) -> dict[str, Any]:
+def _base_fields(gra: _Graph) -> dict[str, Any]:
     """The atoms, bonds, charge and spin of a graph."""
-    return {name: getattr(g, name) for name in ("symbols", "bonds", "charge", "spin")}
+    return {name: getattr(gra, name) for name in ("symbols", "bonds", "charge", "spin")}
 
 
 def _kept(given: Stereo | None, perceived: Stereo) -> Stereo:
@@ -148,12 +148,12 @@ def _kept(given: Stereo | None, perceived: Stereo) -> Stereo:
 
 
 def _fixed_sides(
-    g: ReactionGraph | StereoReactionGraph, side: StereoMolGraph, name: str
+    gra: ReactionGraph | StereoReactionGraph, side: StereoMolGraph, name: str
 ) -> set[tuple[str, _Site]]:
-    """The (side, site) of each parity `low_t` fixed on a side: one `g` didn't give."""
+    """The (side, site) of each parity `low_t` fixed on a side, not given by `gra`."""
     given: dict[_Site, Stereo] = {}
-    if isinstance(g, StereoReactionGraph):
-        gside = reactants(g) if name == "reactant" else products(g)
+    if isinstance(gra, StereoReactionGraph):
+        gside = reactants(gra) if name == "reactant" else products(gra)
         given = {_site(ls): ls for ls in (*gside.atom_stereo, *gside.bond_stereo)}
     return {
         (name, _site(ls))
@@ -192,8 +192,8 @@ class _Memo:
 
     `_settled` is memoized, and so is `matchable`. The maps that showed a site trivial
     are kept, and a later comparison at that site first tries them by labelled
-    equality (`relabel(g1, m) == g2` is a map `isomorphism` would accept), so VF2 runs
-    only when none fits. A site is usually trivial by one map (two twin H swapped),
+    equality (`relabel(gra1, m) == gra2` is a map `isomorphism` would accept), so VF2
+    runs only when none fits. A site is usually trivial by one map (two twin H swapped),
     whatever the configuration of the others, and a later pass multiplies those
     configurations by each site it opened.
     """
@@ -210,13 +210,13 @@ class _Memo:
         return self._settled[gra]
 
     def isomorphic(
-        self, key: _Site, g1: StereoReactionGraph, g2: StereoReactionGraph
+        self, key: _Site, gra1: StereoReactionGraph, gra2: StereoReactionGraph
     ) -> bool:
-        """Whether `isomorphism(g1, g2)` finds a map, in a test at site `key`."""
+        """Whether `isomorphism(gra1, gra2)` finds a map, in a test at site `key`."""
         maps = self._maps.setdefault(key, [])
-        if any(relabel(g1, m) == g2 for m in maps):
+        if any(relabel(gra1, m) == gra2 for m in maps):
             return True
-        m = _isomorphism(g1, g2, self._match(g1), self._match(g2))
+        m = _isomorphism(gra1, gra2, self._match(gra1), self._match(gra2))
         if m is None:
             return False
         maps.append(m)

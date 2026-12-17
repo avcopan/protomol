@@ -9,7 +9,6 @@ saddle point (prior art: automol's `geometry_matches` and `could_be_forming_bond
 """
 
 from dataclasses import astuple, dataclass
-from typing import overload
 
 import networkx as nx
 import numpy as np
@@ -90,19 +89,9 @@ class SaddlePointMismatches:
         return any(astuple(self))
 
 
-# Overloads because the body builds a stereo graph with `with_stereo`, which returns the
-# concrete class, not `G` (CODING_STANDARDS.md, "Typing")
-@overload
-def with_measured_parities[G: MolGraph | ReactionGraph](
+def with_measured_parities[G: AnyGraph](
     gra: G, /, geo: Geometry
-) -> tuple[G, tuple[int | tuple[int, int], ...]]: ...
-@overload
-def with_measured_parities[S: StereoMolGraph | StereoReactionGraph](
-    gra: S, /, geo: Geometry
-) -> tuple[S, tuple[int | tuple[int, int], ...]]: ...
-def with_measured_parities(
-    gra: AnyGraph, /, geo: Geometry
-) -> tuple[AnyGraph, tuple[int | tuple[int, int], ...]]:
+) -> tuple[G, tuple[int | AtomPair, ...]]:
     """`gra` with each parity the geometry contradicts flipped, and the sites flipped.
 
     Only the graph's determined parities are re-read: an undetermined one stays so

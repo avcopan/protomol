@@ -299,14 +299,7 @@ _FULL_GROUP: dict[str, tuple[tuple[int, ...], ...]] = {
 }
 
 
-def site(
-    ls: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond,
-) -> int | tuple[int, int]:
+def site(ls: Stereo) -> int | tuple[int, int]:
     """The centre atom, or the sorted pair of end atoms (the key in the graph's maps).
 
     >>> site(Tetrahedral(atoms=(0, 1, 2, 3, None)))
@@ -320,14 +313,7 @@ def site(
     return (end1, end2) if end1 < end2 else (end2, end1)
 
 
-def invert[
-    S: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-](ls: S) -> S:
+def invert[S: Stereo](ls: S) -> S:
     """The other configuration. An undetermined LS is returned unchanged.
 
     A chiral LS (parity ±1) gives its mirror image, by flipping the parity.
@@ -347,14 +333,7 @@ def invert[
     return _replace(ls, parity=-ls.parity)
 
 
-def isomers[
-    S: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-](ls: S) -> tuple[S, ...]:
+def isomers[S: Stereo](ls: S) -> tuple[S, ...]:
     """Every determined configuration of `ls`, in a fixed order.
 
     The order doesn't depend on the configuration of `ls`: by atom tuple, then parity 1
@@ -374,14 +353,7 @@ def isomers[
     )
 
 
-def is_determined(
-    ls: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond,
-) -> bool:
+def is_determined(ls: Stereo) -> bool:
     """Whether the parity is set."""
     return ls.parity is not None
 
@@ -395,26 +367,12 @@ def _permute[T: tuple[OInt, ...]](atoms: T, perm: tuple[int, ...]) -> T:
     return type(atoms)(atoms[i] for i in perm)
 
 
-def _replace[
-    S: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-](ls: S, **update: object) -> S:
+def _replace[S: Stereo](ls: S, **update: object) -> S:
     """A copy of `ls` with some fields replaced, validated (so normalized)."""
     return type(ls).model_validate({**dict(ls), **update})
 
 
-def _rearranged[
-    S: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-](ls: S, perm: tuple[int, ...], parity: int | None) -> S:
+def _rearranged[S: Stereo](ls: S, perm: tuple[int, ...], parity: int | None) -> S:
     """`ls` with its atoms permuted by `perm` and the given parity, validated."""
     update: dict[str, object] = {"atoms": _permute(ls.atoms, perm), "parity": parity}
     if isinstance(ls, PlanarBond | AtropBond) and _swaps_ends(ls, perm):
@@ -423,25 +381,13 @@ def _rearranged[
 
 
 def _swaps_ends(
-    ls: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond,
+    ls: Stereo,
     perm: tuple[int, ...],
 ) -> bool:
     return isinstance(ls, PlanarBond | AtropBond) and perm[2] == 3  # noqa: PLR2004
 
 
-def _set_normal_form[
-    S: Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-](ls: S) -> S:
+def _set_normal_form[S: Stereo](ls: S) -> S:
     """Put a just-validated LS in normal form, in place (used by the validators).
 
     A determined LS takes the minimum over its group, and a chiral one also over its

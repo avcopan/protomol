@@ -67,12 +67,11 @@ def stereoisomers(
         )
         msg = f"stereoisomers takes a stereo graph, got {gra!r}{hint}"
         raise TypeError(msg)
-    srg = gra
-    sides = [_side_configurations(c) for c in srg.stereo_changes]
-    unchanged = itertools.product(*(isomers(ls) for ls in _open(srg)))
+    sides = [_side_configurations(c) for c in gra.stereo_changes]
+    unchanged = itertools.product(*(isomers(ls) for ls in _open(gra)))
     found: list[StereoReactionGraph] = []
     for lss, changes in itertools.product(unchanged, itertools.product(*sides)):
-        for cand in _with_ts_slots(with_stereo(srg, *lss, *changes)):
+        for cand in _with_ts_slots(with_stereo(gra, *lss, *changes)):
             found.extend(_expanded_ts_slots(cand))
     return deduplicate(found)
 
@@ -113,9 +112,9 @@ def transition_state(gra: StereoReactionGraph, /) -> StereoReactionGraph:
     return with_stereo(gra, *changes)
 
 
-def _open(g: StereoMolGraph | StereoReactionGraph) -> list[Stereo]:
+def _open(gra: StereoMolGraph | StereoReactionGraph) -> list[Stereo]:
     """The undetermined unchanged LS."""
-    return [ls for ls in (*g.atom_stereo, *g.bond_stereo) if ls.parity is None]
+    return [ls for ls in (*gra.atom_stereo, *gra.bond_stereo) if ls.parity is None]
 
 
 def _side_configurations(change: StereoChange) -> list[StereoChange]:
@@ -130,14 +129,14 @@ def _side_configurations(change: StereoChange) -> list[StereoChange]:
     ]
 
 
-def _expanded_ts_slots(srg: StereoReactionGraph) -> list[StereoReactionGraph]:
+def _expanded_ts_slots(gra: StereoReactionGraph) -> list[StereoReactionGraph]:
     """Every configuration of each undetermined `ts` slot but a bifurcation's."""
     options = [
         [
             StereoChange(reactant=c.reactant, product=c.product, ts=ts)
             for ts in isomers(c.ts)
         ]
-        for c in srg.stereo_changes
-        if c.ts is not None and c.ts.parity is None and not _is_open_by_rule(c, srg)
+        for c in gra.stereo_changes
+        if c.ts is not None and c.ts.parity is None and not _is_open_by_rule(c, gra)
     ]
-    return [with_stereo(srg, *combo) for combo in itertools.product(*options)]
+    return [with_stereo(gra, *combo) for combo in itertools.product(*options)]
