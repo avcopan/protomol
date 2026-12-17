@@ -79,6 +79,11 @@ def from_geometry(geo: Geometry) -> StereoMolGraph:
     coordinates don't decide it (a flat centre, a double bond twisted by about 90°)
     stays undetermined.
 
+    Until `from_geometry` takes `fragments` (protomol#21), a geometry of several
+    molecules gets guessed ones: neutral pieces with their lowest spins if those give
+    the totals (so a doublet CH3···O2 gets singlet O2), else as the Lewis structure of
+    the whole has them.
+
     >>> import autogeom
     >>> geo = autogeom.Geometry(
     ...     symbols=["O", "H", "H"],

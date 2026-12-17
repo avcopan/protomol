@@ -107,6 +107,10 @@ def reactants(
     Its bonds are `bonds` without `forming`, and its LS are the unchanged LS and the
     `reactant` slot of each change.
 
+    Until reaction graphs have fragments (protomol#22), a disconnected side's are
+    guessed: neutral pieces with their lowest spins if those give the totals, else
+    as a Lewis structure of the whole side has them.
+
     >>> g = ReactionGraph(
     ...     symbols=["H", "H", "H"], bonds=[(0, 1), (1, 2)], breaking=[(0, 1)],
     ...     forming=[(1, 2)],
@@ -129,6 +133,10 @@ def products(
 
     Its bonds are `bonds` without `breaking`, and its LS are the unchanged LS and the
     `product` slot of each change.
+
+    Until reaction graphs have fragments (protomol#22), a disconnected side's are
+    guessed: neutral pieces with their lowest spins if those give the totals, else
+    as a Lewis structure of the whole side has them.
 
     >>> g = ReactionGraph(
     ...     symbols=["H", "H", "H"], bonds=[(0, 1), (1, 2)], breaking=[(0, 1)],

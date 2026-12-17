@@ -32,11 +32,11 @@ from ._stereo import (
 )
 from ._types import (
     AnyGraph,
-    MolGraph,
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
     _fields,
+    _fragment_values,
 )
 
 
@@ -81,16 +81,6 @@ def _smallest_relabelling(canonical: AnyGraph) -> tuple[int, ...]:
         key = (tuple(new[i] for i in atoms), tuple(values[i] for i in aut))
         candidates.setdefault(key, aut)
     return min(candidates.values(), key=lambda aut: to_json(relabel(canonical, aut)))
-
-
-def _fragment_values(gra: AnyGraph) -> list[tuple[int, int]]:
-    """Each atom's fragment charge and spin (all equal on a reaction graph, for now)."""
-    values = [(0, 0)] * len(gra.symbols)
-    if isinstance(gra, MolGraph | StereoMolGraph):
-        for fragment in gra.fragments:
-            for i in fragment.atoms:
-                values[i] = (fragment.charge, fragment.spin)
-    return values
 
 
 def _has_fragment_values(gra: AnyGraph) -> bool:

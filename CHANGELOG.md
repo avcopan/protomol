@@ -41,6 +41,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spin) and infers `spin` only when the fragment spins can couple to one total:
   `[CH3].[CH3]` without `spin` now raises. A disconnected graph built without
   `fragments` raises (avcopan/protomol#19).
+- Until protomol#21 and #22, `reactants`, `products` and `from_geometry` guess a
+  disconnected graph's fragments: neutral pieces with their lowest spins if those give
+  the totals, else as a Lewis structure of the whole has them (avcopan/protomol#19).
 - `spin` is documented as 2S, the multiplicity minus one, not the number of unpaired
   electrons (avcopan/protomol#19).
 

@@ -13,7 +13,6 @@ from autogeom.exc import GeometryConversionError
 from rdkit import Chem
 
 from ._types import (
-    _ATOMIC_NUMBER,
     AtomPair,
     Fragment,
     GraphError,
@@ -21,6 +20,7 @@ from ._types import (
     StereoMolGraph,
     _components,
     _coupled_spins,
+    _electrons,
 )
 
 
@@ -60,20 +60,20 @@ def _fragments_as_drawn(mol: Chem.Mol, spin: int | None) -> tuple[Fragment, ...]
     """The fragments of an RDKit molecule with explicit H, as its Lewis structure has.
 
     Each fragment's charge is the sum of its formal charges and its spin the number of
-    its radical electrons; the one fragment of a connected molecule takes `spin`, if
-    given, since a total spin below the radical count is an open-shell state.
+    its radical electrons. The one fragment of a connected molecule instead takes
+    `spin`, if given, as its spin (singlet [CH2] has two radical electrons).
     """
     pieces = Chem.GetMolFrags(mol)
     if len(pieces) == 1 and spin is not None:
         (atoms,) = pieces
         charge = sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
         return (Fragment(atoms=atoms, charge=charge, spin=spin),)
-    atoms_ = list(mol.GetAtoms())
+    rd_atoms = list(mol.GetAtoms())
     return tuple(
         Fragment(
             atoms=atoms,
-            charge=sum(atoms_[i].GetFormalCharge() for i in atoms),
-            spin=sum(atoms_[i].GetNumRadicalElectrons() for i in atoms),
+            charge=sum(rd_atoms[i].GetFormalCharge() for i in atoms),
+            spin=sum(rd_atoms[i].GetNumRadicalElectrons() for i in atoms),
         )
         for atoms in pieces
     )
@@ -106,8 +106,3 @@ def _stopgap_fragments(
         return neutral
     lewis = _lewis_of(symbols, bonds, charge=charge, spin=spin)
     return _fragments_as_drawn(lewis, spin=spin)
-
-
-def _electrons(symbols: Sequence[str], atoms: Sequence[int]) -> int:
-    """The electrons of the neutral atoms."""
-    return sum(_ATOMIC_NUMBER[symbols[i]] for i in atoms)

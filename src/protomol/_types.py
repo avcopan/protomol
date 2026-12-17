@@ -29,7 +29,7 @@ networkx is private: `_nx(gra)` is a cached, frozen networkx graph for the algor
 
 import functools
 import itertools
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal, Self, overload
 
 import networkx as nx
@@ -177,7 +177,7 @@ class _Graph(BaseModel):
             raise ValueError(msg)
         if isinstance(self, MolGraph | StereoMolGraph):
             _fill_omitted_fragments_and_spin(self)
-        electrons = sum(_ATOMIC_NUMBER[symbol] for symbol in self.symbols) - self.charge
+        electrons = _electrons(self.symbols, range(n)) - self.charge
         if (electrons - self.spin) % 2:
             msg = f"Spin {self.spin} has the wrong parity for {electrons} electrons"
             raise ValueError(msg)
@@ -490,6 +490,8 @@ def _fill_omitted_fragments_and_spin(gra: "MolGraph | StereoMolGraph") -> None:
 
     This sets fields while the model validates: a validator that runs before the
     fields would turn JSON arrays into lists, which `from_json`'s strict mode rejects.
+    The values set are then checked like given ones; `model_fields_set` still lists
+    only the fields given.
     """
     given = gra.model_fields_set
     if "fragments" not in given:
@@ -505,6 +507,21 @@ def _fill_omitted_fragments_and_spin(gra: "MolGraph | StereoMolGraph") -> None:
             msg = f"{_spins_couple(spins)}; give `spin`"
             raise ValueError(msg)
         object.__setattr__(gra, "spin", totals[0])
+
+
+def _electrons(symbols: Sequence[str], atoms: Iterable[int]) -> int:
+    """The electrons of these atoms, neutral."""
+    return sum(_ATOMIC_NUMBER[symbols[i]] for i in atoms)
+
+
+def _fragment_values(gra: AnyGraph) -> list[tuple[int, int]]:
+    """Each atom's fragment charge and spin ((0, 0) on a reaction graph, for now)."""
+    values = [(0, 0)] * len(gra.symbols)
+    if isinstance(gra, MolGraph | StereoMolGraph):
+        for fragment in gra.fragments:
+            for i in fragment.atoms:
+                values[i] = (fragment.charge, fragment.spin)
+    return values
 
 
 def _components(n: int, bonds: Iterable[AtomPair]) -> list[tuple[int, ...]]:
@@ -562,8 +579,7 @@ def _check_fragments(gra: "MolGraph | StereoMolGraph") -> None:
         msg = f"The fragments' atoms {listed} must be the connected pieces {components}"
         raise ValueError(msg)
     for fragment in gra.fragments:
-        electrons = sum(_ATOMIC_NUMBER[gra.symbols[i]] for i in fragment.atoms)
-        electrons -= fragment.charge
+        electrons = _electrons(gra.symbols, fragment.atoms) - fragment.charge
         if (electrons - fragment.spin) % 2:
             msg = (
                 f"Fragment {fragment.atoms}: spin {fragment.spin} has the wrong parity "

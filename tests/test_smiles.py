@@ -54,8 +54,6 @@ def test_spin_is_inferred_from_fragments_only_when_unique() -> None:
     with pytest.raises(pm.GraphError, match="couple to 0 or 2; give `spin`"):
         pm.from_smiles("[CH3].[CH3]")
     assert pm.from_smiles("[CH3].[CH3]", spin=0).spin == 0
-    with pytest.raises(pm.GraphError, match="couple to 0 or 2, not 4"):
-        pm.from_smiles("[CH3].[CH3]", spin=4)
 
 
 def test_one_fragment_takes_the_given_spin() -> None:

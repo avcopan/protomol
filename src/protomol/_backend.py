@@ -42,6 +42,7 @@ from ._types import (
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
+    _fragment_values,
 )
 from ._vendor.stereomolgraph import stereodescriptors as smg_ls
 from ._vendor.stereomolgraph.algorithms.canon import canon_atom_num
@@ -251,10 +252,7 @@ def automorphisms(gra: AnyGraph, /) -> Iterator[tuple[int, ...]]:
 
 def _with_fragment_values(labels: Any, gra: MolGraph | StereoMolGraph) -> Any:  # noqa: ANN401  (numpy)
     """Each atom's label combined with its fragment's charge and spin."""
-    values = [(0, 0)] * len(gra.symbols)
-    for fragment in gra.fragments:
-        for i in fragment.atoms:
-            values[i] = (fragment.charge, fragment.spin)
+    values = _fragment_values(gra)
     combined = [
         hash((int(label), *value)) for label, value in zip(labels, values, strict=True)
     ]
