@@ -3,7 +3,7 @@
 `rings` and `reacting_core` read only the topology, so they take any graph. `rotors`,
 `umbrellas` and `symmetry_number` read the dynamical model, the graph's LS set (P9),
 so they take a stereo graph only (P83): a plain one gets its sites from a scheme
-first, `rotors(low_t(g))`. A reaction
+first, `rotors(low_t(gra))`. A reaction
 graph is read on its condensed graph (every bond, breaking and forming too).
 """
 
@@ -18,18 +18,17 @@ from rdkit import Chem
 from ._backend import to_smg
 from ._lewis import _lewis
 from ._reaction import products, reactants
-from ._stereo import AtropBond, PlanarBond
+from ._stereo import AtropBond, PlanarBond, Stereo
 from ._ts import _reacting_core
 from ._types import (
-    _LS,
     AnyGraph,
+    AtomPair,
     GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
     _nx,
-    _Pair,
     _site,
     is_determined,
 )
@@ -80,7 +79,7 @@ class Umbrella(BaseModel):
     neighbors: Annotated[tuple[int, int, int], AfterValidator(_sorted_atoms)]
 
 
-def rings(g: AnyGraph) -> list[tuple[int, ...]]:
+def rings(gra: AnyGraph, /) -> list[tuple[int, ...]]:
     """The rings of a graph: a minimum cycle basis (SSSR), sorted (P85).
 
     Each ring is in cycle order, from its lowest atom toward the lower of that atom's
@@ -94,7 +93,7 @@ def rings(g: AnyGraph) -> list[tuple[int, ...]]:
     >>> rings(from_smiles("CC"))
     []
     """
-    nxg = _nx(g)
+    nxg = _nx(gra)
     return sorted(_cycle_order(nxg.subgraph(c)) for c in nx.minimum_cycle_basis(nxg))
 
 
@@ -108,7 +107,7 @@ def _cycle_order(ring: nx.Graph) -> tuple[int, ...]:
     return tuple(order)
 
 
-def reacting_core(g: ReactionGraph | StereoReactionGraph) -> frozenset[int]:
+def reacting_core(gra: ReactionGraph | StereoReactionGraph, /) -> frozenset[int]:
     """The atoms CREST holds at a TS: those of the breaking and forming bonds (P67).
 
     For a channel with no bond change (a rotation, an inversion), the atoms of its
@@ -120,15 +119,15 @@ def reacting_core(g: ReactionGraph | StereoReactionGraph) -> frozenset[int]:
     [0, 1, 2]
 
     Raises:
-        TypeError: If `g` is not a reaction graph.
+        TypeError: If `gra` is not a reaction graph.
     """
-    if not isinstance(g, ReactionGraph | StereoReactionGraph):
-        msg = f"reacting_core takes a reaction graph, got {g!r}"
+    if not isinstance(gra, ReactionGraph | StereoReactionGraph):
+        msg = f"reacting_core takes a reaction graph, got {gra!r}"
         raise TypeError(msg)
-    return _reacting_core(g)
+    return _reacting_core(gra)
 
 
-def rotors(g: StereoMolGraph | StereoReactionGraph) -> list[Rotor]:
+def rotors(gra: StereoMolGraph | StereoReactionGraph, /) -> list[Rotor]:
     """The hindered rotors of a stereo graph, sorted by their axes' atoms (P86).
 
     A bond is a rotor axis when no bond LS holds it (P9), it is in no ring, each end
@@ -149,14 +148,14 @@ def rotors(g: StereoMolGraph | StereoReactionGraph) -> list[Rotor]:
     ([], [])
 
     Raises:
-        TypeError: If `g` is not a stereo graph (`rotors(low_t(g))` gives a plain one
-            its sites, P83).
+        TypeError: If `gra` is not a stereo graph (`rotors(low_t(gra))` gives a plain
+            one its sites, P83).
         GraphError: If no Lewis structure fits a side (to find the linear atoms).
     """
-    _check_stereo_graph(g, "rotors")
-    nxg = _nx(g)
-    linear = _linear_atoms(g)
-    held = _held_bonds(g)
+    _check_stereo_graph(gra, "rotors")
+    nxg = _nx(gra)
+    linear = _linear_atoms(gra)
+    held = _held_bonds(gra)
     bridges = {frozenset(b) for b in nx.bridges(nxg)}
     found: list[Rotor] = []
     for a in sorted(set(nxg) - linear):
@@ -199,17 +198,17 @@ def _rotor(nxg: nx.Graph, path: list[int]) -> Rotor:
     return Rotor(axis=(a, b), top=tuple(side_b))
 
 
-def _linear_atoms(g: _StereoGraph) -> set[int]:
+def _linear_atoms(gra: _StereoGraph) -> set[int]:
     """The atoms with two neighbours that are sp, on both sides of a reaction graph.
 
     A reaction graph's transferred atoms (exactly one breaking and one forming bond)
     are linear too.
     """
-    nxg = _nx(g)
+    nxg = _nx(gra)
     two = {i for i in nxg if nxg.degree(i) == 2}  # noqa: PLR2004
-    if isinstance(g, StereoMolGraph):
-        return two & _sp_atoms(g)
-    sides = _sp_atoms(reactants(g)) & _sp_atoms(products(g))
+    if isinstance(gra, StereoMolGraph):
+        return two & _sp_atoms(gra)
+    sides = _sp_atoms(reactants(gra)) & _sp_atoms(products(gra))
     transferred = {
         i
         for i in two
@@ -229,26 +228,26 @@ def _sp_atoms(gra: StereoMolGraph) -> set[int]:
     return found
 
 
-def _held_bonds(g: _StereoGraph) -> set[_Pair]:
+def _held_bonds(gra: _StereoGraph) -> set[AtomPair]:
     """The sites of the bond LS, and of the changes with a bond LS in any slot."""
-    held = {_bond_site(ls) for ls in g.bond_stereo}
-    if isinstance(g, StereoReactionGraph):
+    held = {_bond_site(ls) for ls in gra.bond_stereo}
+    if isinstance(gra, StereoReactionGraph):
         held |= {
             _bond_site(ls)
-            for c in g.stereo_changes
+            for c in gra.stereo_changes
             for ls in (c.reactant, c.product, c.ts)
             if isinstance(ls, PlanarBond | AtropBond)
         }
     return held
 
 
-def _bond_site(ls: PlanarBond | AtropBond) -> _Pair:
+def _bond_site(ls: PlanarBond | AtropBond) -> AtomPair:
     site = _site(ls)
     assert isinstance(site, tuple)  # noqa: S101 (a bond LS's site is its ends)
     return site
 
 
-def umbrellas(g: StereoMolGraph | StereoReactionGraph) -> list[Umbrella]:
+def umbrellas(gra: StereoMolGraph | StereoReactionGraph, /) -> list[Umbrella]:
     """The pyramidal centres the LS leave flexible, sorted by centre (P87).
 
     An umbrella is an atom with exactly three neighbours that is no atom LS's centre
@@ -265,17 +264,17 @@ def umbrellas(g: StereoMolGraph | StereoReactionGraph) -> list[Umbrella]:
     [Umbrella(center=0, neighbors=(1, 2, 3))]
 
     Raises:
-        TypeError: If `g` is not a stereo graph (P83).
+        TypeError: If `gra` is not a stereo graph (P83).
         GraphError: If no Lewis structure fits a side.
     """
-    _check_stereo_graph(g, "umbrellas")
-    nxg = _nx(g)
+    _check_stereo_graph(gra, "umbrellas")
+    nxg = _nx(gra)
     three = {i for i in nxg if nxg.degree(i) == 3}  # noqa: PLR2004
-    centers = (three & _pyramidal_atoms(g)) - _held_atoms(g)
+    centers = (three & _pyramidal_atoms(gra)) - _held_atoms(gra)
     return [Umbrella(center=i, neighbors=tuple(nxg[i])) for i in sorted(centers)]
 
 
-def symmetry_number(g: StereoMolGraph | StereoReactionGraph) -> int:
+def symmetry_number(gra: StereoMolGraph | StereoReactionGraph, /) -> int:
     """The symmetry number: the number of stereo-preserving automorphisms (P89).
 
     It is the total, for MESS's `SymmetryFactor` with every rotor at `Symmetry 1`
@@ -295,21 +294,21 @@ def symmetry_number(g: StereoMolGraph | StereoReactionGraph) -> int:
     4
 
     Raises:
-        TypeError: If `g` is not a stereo graph (P83).
+        TypeError: If `gra` is not a stereo graph (P83).
         GraphError: If an LS is undetermined (`stereoisomers` gives the determined
             graphs, whose sigma may differ: meso against dl; an undetermined `ts` slot
             is allowed), or if a ring of 4 or more atoms has a bond no bond LS holds
             (PLAN open question 25: use an interim sigma).
     """
-    _check_stereo_graph(g, "symmetry_number")
-    if not is_determined(g):
+    _check_stereo_graph(gra, "symmetry_number")
+    if not is_determined(gra):
         msg = (
             "symmetry_number needs every LS determined (isomers can differ in sigma); "
-            "use stereoisomers(g)"
+            "use stereoisomers(gra)"
         )
         raise GraphError(msg)
-    held = _held_bonds(g)
-    for ring in rings(g):
+    held = _held_bonds(gra)
+    for ring in rings(gra):
         bonds = {tuple(sorted(p)) for p in itertools.pairwise((*ring, ring[0]))}
         if len(ring) >= 4 and not bonds <= held:  # noqa: PLR2004
             msg = (
@@ -318,21 +317,21 @@ def symmetry_number(g: StereoMolGraph | StereoReactionGraph) -> int:
                 "sigma"
             )
             raise GraphError(msg)
-    chains = [ls for ls in g.bond_stereo if ls.chain]
+    chains = [ls for ls in gra.bond_stereo if ls.chain]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # to_smg drops the chain LS, kept below
-        smg = to_smg(g)
+        smg = to_smg(gra)
     labels = color_refine_smg(smg)
     mappings = vf2pp_all_isomorphisms(
         smg,
         smg,
         stereo=True,
-        stereo_change=isinstance(g, StereoReactionGraph),  # the change slots too
+        stereo_change=isinstance(gra, StereoReactionGraph),  # the change slots too
         atom_labels=(labels, labels),
     )
     if not chains:
         return sum(1 for _ in mappings)
-    lss = set(g.bond_stereo)
+    lss = set(gra.bond_stereo)
     return sum(1 for m in mappings if all(_mapped(ls, m) in lss for ls in chains))
 
 
@@ -345,9 +344,11 @@ def _mapped(
     return type(ls).model_validate({**dict(ls), "atoms": atoms, "chain": chain})
 
 
-def _pyramidal_atoms(g: _StereoGraph) -> set[int]:
+def _pyramidal_atoms(gra: _StereoGraph) -> set[int]:
     """Group-15 atoms with a lone pair and radical carbons, on either side."""
-    sides = [g] if isinstance(g, StereoMolGraph) else [reactants(g), products(g)]
+    sides = (
+        [gra] if isinstance(gra, StereoMolGraph) else [reactants(gra), products(gra)]
+    )
     found: set[int] = set()
     for side in sides:
         for atom in _lewis(side).GetAtoms():
@@ -364,13 +365,13 @@ def _pyramidal_atoms(g: _StereoGraph) -> set[int]:
     return found
 
 
-def _held_atoms(g: _StereoGraph) -> set[int]:
+def _held_atoms(gra: _StereoGraph) -> set[int]:
     """The centres of the atom LS and the ends of the bond LS, in any slot."""
-    lss: list[_LS] = [*g.atom_stereo, *g.bond_stereo]
-    if isinstance(g, StereoReactionGraph):
+    lss: list[Stereo] = [*gra.atom_stereo, *gra.bond_stereo]
+    if isinstance(gra, StereoReactionGraph):
         lss.extend(
             ls
-            for c in g.stereo_changes
+            for c in gra.stereo_changes
             for ls in (c.reactant, c.product, c.ts)
             if ls is not None
         )
@@ -381,14 +382,14 @@ def _held_atoms(g: _StereoGraph) -> set[int]:
     return held
 
 
-def _check_stereo_graph(g: object, name: str) -> None:
-    """Raise `TypeError` unless `g` is a stereo graph (P83)."""
-    if isinstance(g, StereoMolGraph | StereoReactionGraph):
+def _check_stereo_graph(gra: object, name: str) -> None:
+    """Raise `TypeError` unless `gra` is a stereo graph (P83)."""
+    if isinstance(gra, StereoMolGraph | StereoReactionGraph):
         return
     hint = (
-        f"; give it its sites first, {name}(low_t(g))"
-        if isinstance(g, MolGraph | ReactionGraph)
+        f"; give it its sites first, {name}(low_t(gra))"
+        if isinstance(gra, MolGraph | ReactionGraph)
         else ""
     )
-    msg = f"{name} takes a stereo graph, got {g!r}{hint}"
+    msg = f"{name} takes a stereo graph, got {gra!r}{hint}"
     raise TypeError(msg)

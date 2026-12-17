@@ -1,4 +1,4 @@
-"""`stereoisomers(g)` and `transition_state(srg)` (P65, P74).
+"""`stereoisomers(gra)` and `transition_state(gra)` (P65, P74).
 
 Every undetermined LS is expanded into its configurations (`isomers`), the determined
 ones are kept, and the combinations are deduplicated up to atom numbering
@@ -10,10 +10,9 @@ import itertools
 from typing import overload
 
 from ._compare import deduplicate
-from ._stereo import StereoChange, isomers
+from ._stereo import Stereo, StereoChange, isomers
 from ._ts import _is_open_by_rule, _undetermined, _with_ts_slots
 from ._types import (
-    _LS,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -23,20 +22,22 @@ from ._types import (
 
 
 @overload
-def stereoisomers(g: StereoMolGraph) -> list[StereoMolGraph]: ...
+def stereoisomers(gra: StereoMolGraph, /) -> list[StereoMolGraph]: ...
 @overload
-def stereoisomers(g: StereoReactionGraph) -> list[StereoReactionGraph]: ...
+def stereoisomers(gra: StereoReactionGraph, /) -> list[StereoReactionGraph]: ...
 def stereoisomers(
-    g: StereoMolGraph | StereoReactionGraph,
+    gra: StereoMolGraph | StereoReactionGraph,
+    /,
 ) -> list[StereoMolGraph] | list[StereoReactionGraph]:
     """The distinct determined stereoisomers of a stereo graph, mirror images too.
 
     The graph is expanded at the LS it has: only readers and schemes assign LS (P83),
-    so a `MolGraph` or `ReactionGraph` gets its sites first, `stereoisomers(low_t(g))`.
+    so a `MolGraph` or `ReactionGraph` gets its sites first:
+    `stereoisomers(low_t(gra))`.
     Each undetermined LS takes every configuration, the determined ones are kept, and
     graphs equal up to atom numbering are given once, the first in the order of
     `isomers` (parity 1 first, the lowest site varying slowest). Atom indices are
-    those of `g`. A determined graph gives itself.
+    those of `gra`. A determined graph gives itself.
 
     On a reaction graph each change's side slots are expanded, then its `ts` slot is
     set by the TS-slot rules (P70; a determined slot the rules allow is kept), so a
@@ -53,30 +54,29 @@ def stereoisomers(
     3
 
     Raises:
-        TypeError: If `g` is not a `StereoMolGraph` or `StereoReactionGraph`.
+        TypeError: If `gra` is not a `StereoMolGraph` or `StereoReactionGraph`.
     """
-    if isinstance(g, StereoMolGraph):
-        combos = itertools.product(*(isomers(ls) for ls in _open(g)))
-        return deduplicate(with_stereo(g, *combo) for combo in combos)
-    if not isinstance(g, StereoReactionGraph):
+    if isinstance(gra, StereoMolGraph):
+        combos = itertools.product(*(isomers(ls) for ls in _open(gra)))
+        return deduplicate(with_stereo(gra, *combo) for combo in combos)
+    if not isinstance(gra, StereoReactionGraph):
         hint = (
-            "; give it its sites first, stereoisomers(low_t(g))"
-            if isinstance(g, MolGraph | ReactionGraph)
+            "; give it its sites first, stereoisomers(low_t(gra))"
+            if isinstance(gra, MolGraph | ReactionGraph)
             else ""
         )
-        msg = f"stereoisomers takes a stereo graph, got {g!r}{hint}"
+        msg = f"stereoisomers takes a stereo graph, got {gra!r}{hint}"
         raise TypeError(msg)
-    srg = g
-    sides = [_side_configurations(c) for c in srg.stereo_changes]
-    unchanged = itertools.product(*(isomers(ls) for ls in _open(srg)))
+    sides = [_side_configurations(c) for c in gra.stereo_changes]
+    unchanged = itertools.product(*(isomers(ls) for ls in _open(gra)))
     found: list[StereoReactionGraph] = []
     for lss, changes in itertools.product(unchanged, itertools.product(*sides)):
-        for cand in _with_ts_slots(with_stereo(srg, *lss, *changes)):
+        for cand in _with_ts_slots(with_stereo(gra, *lss, *changes)):
             found.extend(_expanded_ts_slots(cand))
     return deduplicate(found)
 
 
-def transition_state(srg: StereoReactionGraph) -> StereoReactionGraph:
+def transition_state(gra: StereoReactionGraph, /) -> StereoReactionGraph:
     r"""The TS of a channel: the side slots its TS doesn't fix made undetermined.
 
     Where the TS-slot rules leave a change's `ts` slot undetermined with its sides
@@ -84,7 +84,7 @@ def transition_state(srg: StereoReactionGraph) -> StereoReactionGraph:
     radical through one TS), the side slots become undetermined too, so the
     bifurcation's channels give one graph (P74, P5). Every other graph is returned as
     it is. A TS's stored identity is
-    `canonical_direction(canonical_enantiomer(transition_state(g)))` (P60).
+    `canonical_direction(canonical_enantiomer(transition_state(gra)))` (P60).
 
     >>> from protomol import from_smiles, low_t, ts_graphs
     >>> rct = from_smiles("CC#CF.[OH]")
@@ -95,10 +95,10 @@ def transition_state(srg: StereoReactionGraph) -> StereoReactionGraph:
     (False, True)
 
     Raises:
-        TypeError: If `srg` is not a `StereoReactionGraph`.
+        TypeError: If `gra` is not a `StereoReactionGraph`.
     """
-    if not isinstance(srg, StereoReactionGraph):
-        msg = f"transition_state takes a StereoReactionGraph, got {srg!r}"
+    if not isinstance(gra, StereoReactionGraph):
+        msg = f"transition_state takes a StereoReactionGraph, got {gra!r}"
         raise TypeError(msg)
     changes = [
         StereoChange(
@@ -106,15 +106,15 @@ def transition_state(srg: StereoReactionGraph) -> StereoReactionGraph:
             product=None if c.product is None else _undetermined(c.product),
             ts=c.ts,
         )
-        for c in srg.stereo_changes
-        if c.ts is not None and c.ts.parity is None and _is_open_by_rule(c, srg)
+        for c in gra.stereo_changes
+        if c.ts is not None and c.ts.parity is None and _is_open_by_rule(c, gra)
     ]
-    return with_stereo(srg, *changes)
+    return with_stereo(gra, *changes)
 
 
-def _open(g: StereoMolGraph | StereoReactionGraph) -> list[_LS]:
+def _open(gra: StereoMolGraph | StereoReactionGraph) -> list[Stereo]:
     """The undetermined unchanged LS."""
-    return [ls for ls in (*g.atom_stereo, *g.bond_stereo) if ls.parity is None]
+    return [ls for ls in (*gra.atom_stereo, *gra.bond_stereo) if ls.parity is None]
 
 
 def _side_configurations(change: StereoChange) -> list[StereoChange]:
@@ -129,14 +129,14 @@ def _side_configurations(change: StereoChange) -> list[StereoChange]:
     ]
 
 
-def _expanded_ts_slots(srg: StereoReactionGraph) -> list[StereoReactionGraph]:
+def _expanded_ts_slots(gra: StereoReactionGraph) -> list[StereoReactionGraph]:
     """Every configuration of each undetermined `ts` slot but a bifurcation's."""
     options = [
         [
             StereoChange(reactant=c.reactant, product=c.product, ts=ts)
             for ts in isomers(c.ts)
         ]
-        for c in srg.stereo_changes
-        if c.ts is not None and c.ts.parity is None and not _is_open_by_rule(c, srg)
+        for c in gra.stereo_changes
+        if c.ts is not None and c.ts.parity is None and not _is_open_by_rule(c, gra)
     ]
-    return [with_stereo(srg, *combo) for combo in itertools.product(*options)]
+    return [with_stereo(gra, *combo) for combo in itertools.product(*options)]

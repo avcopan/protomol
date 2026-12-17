@@ -15,14 +15,14 @@ from ._types import AnyGraph, GraphError
 _ANY_GRAPH: TypeAdapter[AnyGraph] = TypeAdapter(AnyGraph)
 
 
-def to_json(g: AnyGraph) -> str:
+def to_json(gra: AnyGraph, /) -> str:
     """The graph as compact JSON: its fields in field order, `type` first.
 
     >>> from protomol import MolGraph
     >>> to_json(MolGraph(symbols=["H", "H"], bonds=[(1, 0)]))
     '{"type":"MolGraph","symbols":["H","H"],"bonds":[[0,1]],"charge":0,"spin":0}'
     """
-    return g.model_dump_json()
+    return gra.model_dump_json()
 
 
 def from_json(string: str) -> AnyGraph:

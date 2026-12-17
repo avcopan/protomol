@@ -9,10 +9,10 @@ union that a field of another pydantic model can use (P31). Validation is pydant
 lax mode, so a numpy array of bonds or an `np.int64` atom becomes an `int`, while a
 float with a fractional part fails (`from_json` is strict).
 
-Per-field checks are annotated types (`_Symbols`, `_Pairs`, ...) that normalize (bonds
-as sorted pairs `i < j`, LS and changes sorted by site), so `==` and `hash` are field
-equality (P21). The checks that span fields, the LS rules of P30 among them, are one
-model validator, so a graph that exists is valid (P35).
+Per-field checks are an `AfterValidator` in each field's `Annotated` type. They
+normalize (bonds as sorted pairs `i < j`, LS and changes sorted by site), so `==` and
+`hash` are field equality (P21). The checks that span fields, the LS rules of P30
+among them, are one model validator, so a graph that exists is valid (P35).
 
 Errors: the constructors raise pydantic's `ValidationError`, which is a `ValueError`.
 Catch `ValueError`: it also covers `GraphError` (raised by `from_json`) and stereomol's
@@ -23,7 +23,7 @@ Changes are functions that build a new graph through the constructor (P36). Neve
 `model_copy(update=...)` or `model_construct` on a graph: they skip validation, so they
 can make a graph that is invalid or not normalized.
 
-networkx is private: `_nx(g)` is a cached, frozen networkx graph for the algorithms.
+networkx is private: `_nx(gra)` is a cached, frozen networkx graph for the algorithms.
 """
 
 import functools
@@ -47,26 +47,17 @@ from ._stereo import (
     AtomStereo,
     AtropBond,
     BondStereo,
-    Octahedral,
     PlanarBond,
-    SquarePlanar,
+    Stereo,
     StereoChange,
-    Tetrahedral,
-    TrigonalBipyramidal,
 )
 from ._stereo import is_determined as _ls_is_determined
 from ._stereo import site as _ls_site
 
-type _LS = (
-    Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-)
-type _Pair = tuple[int, int]
-type _Site = int | _Pair
+type AtomPair = tuple[int, int]
+"""Two atom indices, such as the ends of a bond or of a bond being formed."""
+
+type _Site = int | AtomPair
 type _Adjacency = Mapping[int, Collection[int]]
 type _StereoGraph = StereoMolGraph | StereoReactionGraph
 
@@ -106,9 +97,9 @@ def _check_symbols(symbols: tuple[str, ...]) -> tuple[str, ...]:
     return symbols
 
 
-def _normalize_pairs(bonds: Iterable[_Pair]) -> tuple[_Pair, ...]:
+def _normalize_pairs(bonds: Iterable[AtomPair]) -> tuple[AtomPair, ...]:
     """Sorted pairs `i < j` in sorted order; no loops, negative atoms or repeats."""
-    pairs: set[_Pair] = set()
+    pairs: set[AtomPair] = set()
     for i, j in bonds:
         pair = (min(i, j), max(i, j))
         if i == j or pair[0] < 0 or pair in pairs:
@@ -120,19 +111,12 @@ def _normalize_pairs(bonds: Iterable[_Pair]) -> tuple[_Pair, ...]:
     return tuple(sorted(pairs))
 
 
-def _sorted_ls[T: _LS](lss: tuple[T, ...]) -> tuple[T, ...]:
+def _sorted_ls[T: Stereo](lss: tuple[T, ...]) -> tuple[T, ...]:
     return _sorted_by_site(lss, "LS")
 
 
 def _sorted_changes(changes: tuple[StereoChange, ...]) -> tuple[StereoChange, ...]:
     return _sorted_by_site(changes, "changes")
-
-
-type _Symbols = Annotated[tuple[str, ...], AfterValidator(_check_symbols)]
-type _Pairs = Annotated[tuple[_Pair, ...], AfterValidator(_normalize_pairs)]
-type _AtomStereos = Annotated[tuple[AtomStereo, ...], AfterValidator(_sorted_ls)]
-type _BondStereos = Annotated[tuple[BondStereo, ...], AfterValidator(_sorted_ls)]
-type _Changes = Annotated[tuple[StereoChange, ...], AfterValidator(_sorted_changes)]
 
 
 class _Graph(BaseModel):
@@ -145,8 +129,8 @@ class _Graph(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     type: str = Field(repr=False)
-    symbols: _Symbols
-    bonds: _Pairs
+    symbols: Annotated[tuple[str, ...], AfterValidator(_check_symbols)]
+    bonds: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)]
     charge: int = 0
     spin: NonNegativeInt = Field(default_factory=_lowest_spin)
 
@@ -195,6 +179,7 @@ class StereoMolGraph(_Graph):
     `atom_stereo` holds the atom LS (sorted by centre) and `bond_stereo` the bond LS
     (sorted by end pair). Each LS lists exactly the neighbours of its atoms (P30).
 
+    >>> from protomol import Tetrahedral
     >>> g = StereoMolGraph(
     ...     symbols=["C", "F", "Cl", "Br", "H"],
     ...     bonds=[(0, 1), (0, 2), (0, 3), (0, 4)],
@@ -205,8 +190,8 @@ class StereoMolGraph(_Graph):
     """
 
     type: Literal["StereoMolGraph"] = Field(default="StereoMolGraph", repr=False)
-    atom_stereo: _AtomStereos = ()
-    bond_stereo: _BondStereos = ()
+    atom_stereo: Annotated[tuple[AtomStereo, ...], AfterValidator(_sorted_ls)] = ()
+    bond_stereo: Annotated[tuple[BondStereo, ...], AfterValidator(_sorted_ls)] = ()
 
 
 class ReactionGraph(_Graph):
@@ -227,8 +212,8 @@ class ReactionGraph(_Graph):
     """
 
     type: Literal["ReactionGraph"] = Field(default="ReactionGraph", repr=False)
-    breaking: _Pairs = ()
-    forming: _Pairs = ()
+    breaking: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)] = ()
+    forming: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)] = ()
 
 
 class StereoReactionGraph(_Graph):
@@ -238,6 +223,7 @@ class StereoReactionGraph(_Graph):
     sides. `stereo_changes` holds the sites that change (atom sites by centre, then
     bond sites by end pair); a site is in one or the other, never both (P30).
 
+    >>> from protomol import Tetrahedral
     >>> tet = Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
     >>> g = StereoReactionGraph(
     ...     symbols=["C", "F", "Cl", "Br", "H", "I"],
@@ -254,11 +240,13 @@ class StereoReactionGraph(_Graph):
     type: Literal["StereoReactionGraph"] = Field(
         default="StereoReactionGraph", repr=False
     )
-    breaking: _Pairs = ()
-    forming: _Pairs = ()
-    atom_stereo: _AtomStereos = ()
-    bond_stereo: _BondStereos = ()
-    stereo_changes: _Changes = ()
+    breaking: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)] = ()
+    forming: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)] = ()
+    atom_stereo: Annotated[tuple[AtomStereo, ...], AfterValidator(_sorted_ls)] = ()
+    bond_stereo: Annotated[tuple[BondStereo, ...], AfterValidator(_sorted_ls)] = ()
+    stereo_changes: Annotated[
+        tuple[StereoChange, ...], AfterValidator(_sorted_changes)
+    ] = ()
 
 
 type AnyGraph = Annotated[
@@ -273,13 +261,15 @@ model, or a `TypeAdapter`)."""
 
 
 @overload
-def stereo_at(g: StereoMolGraph, site: _Site) -> AtomStereo | BondStereo | None: ...
+def stereo_at(
+    gra: StereoMolGraph, /, site: int | AtomPair
+) -> AtomStereo | BondStereo | None: ...
 @overload
 def stereo_at(
-    g: StereoReactionGraph, site: _Site
+    gra: StereoReactionGraph, /, site: int | AtomPair
 ) -> AtomStereo | BondStereo | StereoChange | None: ...
 def stereo_at(
-    g: _StereoGraph, site: _Site
+    gra: StereoMolGraph | StereoReactionGraph, /, site: int | AtomPair
 ) -> AtomStereo | BondStereo | StereoChange | None:
     """The LS or change at a site (a centre atom or a bond's ends), or None.
 
@@ -294,19 +284,27 @@ def stereo_at(
     True
     """
     key = _normal_site(site)
-    return next((item for item in _stereo_items(g) if _site(item) == key), None)
+    return next((item for item in _stereo_items(gra) if _site(item) == key), None)
 
 
 @overload
-def with_stereo(g: MolGraph | StereoMolGraph, *items: _LS) -> StereoMolGraph: ...
+def with_stereo[S: StereoMolGraph | StereoReactionGraph](
+    gra: S, /, *items: Stereo
+) -> S: ...
 @overload
 def with_stereo(
-    g: ReactionGraph | StereoReactionGraph, *items: _LS | StereoChange
+    gra: MolGraph | StereoMolGraph, /, *items: Stereo
+) -> StereoMolGraph: ...
+@overload
+def with_stereo(
+    gra: ReactionGraph | StereoReactionGraph, /, *items: Stereo | StereoChange
 ) -> StereoReactionGraph: ...
 @overload
-def with_stereo(g: AnyGraph, *items: _LS) -> StereoMolGraph | StereoReactionGraph: ...
 def with_stereo(
-    g: AnyGraph, *items: _LS | StereoChange
+    gra: AnyGraph, /, *items: Stereo
+) -> StereoMolGraph | StereoReactionGraph: ...
+def with_stereo(
+    gra: AnyGraph, /, *items: Stereo | StereoChange
 ) -> StereoMolGraph | StereoReactionGraph:
     """A new graph with each item at its site, replacing what was there.
 
@@ -314,6 +312,7 @@ def with_stereo(
     LS and a change at one site replace each other. A `MolGraph` gives a
     `StereoMolGraph` and a `ReactionGraph` a `StereoReactionGraph`.
 
+    >>> from protomol import Tetrahedral
     >>> g = MolGraph(
     ...     symbols=["C", "F", "Cl", "Br", "H"], bonds=[(0, 1), (0, 2), (0, 3), (0, 4)]
     ... )
@@ -327,18 +326,18 @@ def with_stereo(
         ValueError: If the new graph is invalid (pydantic's `ValidationError`), for
             example with two items at one site.
     """
-    reaction = isinstance(g, ReactionGraph | StereoReactionGraph)
+    reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     for item in items:
         if not isinstance(item, (*_ATOM_KINDS, PlanarBond, AtropBond, StereoChange)):
             msg = f"Expected an LS or a StereoChange, got {item!r}"
             raise TypeError(msg)
         if isinstance(item, StereoChange) and not reaction:
-            msg = f"A {type(g).__name__} takes no StereoChange, got {item!r}"
+            msg = f"A {type(gra).__name__} takes no StereoChange, got {item!r}"
             raise TypeError(msg)
     sites = {_site(item) for item in items}
-    kept = [item for item in _stereo_items(g) if _site(item) not in sites]
+    kept = [item for item in _stereo_items(gra) if _site(item) not in sites]
     data: dict[str, Any] = {
-        **_fields(g),
+        **_fields(gra),
         **_stereo_fields([*kept, *items], reaction=reaction),
     }
     if reaction:
@@ -346,18 +345,12 @@ def with_stereo(
     return StereoMolGraph(**data)
 
 
-# The union overload accepts what the type variable rejects (P59, P76)
-@overload
-def remove_stereo[G: (StereoMolGraph, StereoReactionGraph)](g: G, site: _Site) -> G: ...
-@overload
-def remove_stereo(
-    g: StereoMolGraph | StereoReactionGraph, site: _Site
-) -> StereoMolGraph | StereoReactionGraph: ...
-def remove_stereo(
-    g: StereoMolGraph | StereoReactionGraph, site: _Site
-) -> StereoMolGraph | StereoReactionGraph:
+def remove_stereo[G: StereoMolGraph | StereoReactionGraph](
+    gra: G, /, site: int | AtomPair
+) -> G:
     """A new graph without the LS or change at a site.
 
+    >>> from protomol import Tetrahedral
     >>> g = StereoMolGraph(
     ...     symbols=["C", "F", "Cl", "Br", "H"],
     ...     bonds=[(0, 1), (0, 2), (0, 3), (0, 4)],
@@ -370,16 +363,16 @@ def remove_stereo(
         KeyError: If there is no stereo at the site.
     """
     key = _normal_site(site)
-    items = _stereo_items(g)
+    items = _stereo_items(gra)
     kept = [item for item in items if _site(item) != key]
     if len(kept) == len(items):
         raise KeyError(site)
-    reaction = isinstance(g, StereoReactionGraph)
-    data: dict[str, Any] = {**_fields(g), **_stereo_fields(kept, reaction=reaction)}
-    return type(g)(**data)
+    reaction = isinstance(gra, StereoReactionGraph)
+    data: dict[str, Any] = {**_fields(gra), **_stereo_fields(kept, reaction=reaction)}
+    return type(gra)(**data)
 
 
-def neighbors(g: AnyGraph, i: int) -> tuple[int, ...]:
+def neighbors(gra: AnyGraph, /, i: int) -> tuple[int, ...]:
     """The sorted neighbours of atom `i`, over every bond (breaking and forming too).
 
     >>> neighbors(MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)]), 0)
@@ -388,17 +381,18 @@ def neighbors(g: AnyGraph, i: int) -> tuple[int, ...]:
     Raises:
         IndexError: If `i` is not an atom of the graph.
     """
-    if not 0 <= i < len(g.symbols):
-        msg = f"Atom {i} is not in a graph of {len(g.symbols)} atoms"
+    if not 0 <= i < len(gra.symbols):
+        msg = f"Atom {i} is not in a graph of {len(gra.symbols)} atoms"
         raise IndexError(msg)
-    return tuple(sorted(_nx(g)[i]))
+    return tuple(sorted(_nx(gra)[i]))
 
 
-def is_determined(g: _StereoGraph) -> bool:
+def is_determined(gra: StereoMolGraph | StereoReactionGraph, /) -> bool:
     """Whether every LS is determined (a workflow graph needs this).
 
     The `ts` slot of a change may stay undetermined (post-TS bifurcation, P5).
 
+    >>> from protomol import Tetrahedral
     >>> g = StereoMolGraph(
     ...     symbols=["C", "F", "Cl", "Br", "H"],
     ...     bonds=[(0, 1), (0, 2), (0, 3), (0, 4)],
@@ -407,11 +401,11 @@ def is_determined(g: _StereoGraph) -> bool:
     >>> is_determined(g)
     False
     """
-    lss: list[_LS] = [*g.atom_stereo, *g.bond_stereo]
-    if isinstance(g, StereoReactionGraph):
+    lss: list[Stereo] = [*gra.atom_stereo, *gra.bond_stereo]
+    if isinstance(gra, StereoReactionGraph):
         lss.extend(
             ls
-            for change in g.stereo_changes
+            for change in gra.stereo_changes
             for ls in (change.reactant, change.product)
             if ls is not None
         )
@@ -419,40 +413,40 @@ def is_determined(g: _StereoGraph) -> bool:
 
 
 @functools.lru_cache(maxsize=1024)
-def _nx(g: AnyGraph) -> nx.Graph:
+def _nx(gra: AnyGraph) -> nx.Graph:
     """The graph as a frozen networkx graph, for the algorithms.
 
     Nodes carry `symbol`; a reaction graph's edges carry `change` ("breaking",
     "forming" or None); the graph carries `charge` and `spin`.
     """
-    nxg = nx.Graph(charge=g.charge, spin=g.spin)
-    nxg.add_nodes_from((i, {"symbol": symbol}) for i, symbol in enumerate(g.symbols))
-    if isinstance(g, ReactionGraph | StereoReactionGraph):
-        change = dict.fromkeys(g.breaking, "breaking")
-        change |= dict.fromkeys(g.forming, "forming")
-        nxg.add_edges_from((*bond, {"change": change.get(bond)}) for bond in g.bonds)
+    nxg = nx.Graph(charge=gra.charge, spin=gra.spin)
+    nxg.add_nodes_from((i, {"symbol": symbol}) for i, symbol in enumerate(gra.symbols))
+    if isinstance(gra, ReactionGraph | StereoReactionGraph):
+        change = dict.fromkeys(gra.breaking, "breaking")
+        change |= dict.fromkeys(gra.forming, "forming")
+        nxg.add_edges_from((*bond, {"change": change.get(bond)}) for bond in gra.bonds)
     else:
-        nxg.add_edges_from(g.bonds)
+        nxg.add_edges_from(gra.bonds)
     return nx.freeze(nxg)
 
 
 # Validation
 
 
-def _check_changing_bonds(g: ReactionGraph | StereoReactionGraph) -> None:
+def _check_changing_bonds(gra: ReactionGraph | StereoReactionGraph) -> None:
     """Breaking and forming bonds are disjoint subsets of `bonds`."""
-    for name, bonds in (("breaking", g.breaking), ("forming", g.forming)):
-        missing = sorted(set(bonds) - set(g.bonds))
+    for name, bonds in (("breaking", gra.breaking), ("forming", gra.forming)):
+        missing = sorted(set(bonds) - set(gra.bonds))
         if missing:
             msg = f"The {name} bonds {missing} must be in `bonds`"
             raise ValueError(msg)
-    both = sorted(set(g.breaking) & set(g.forming))
+    both = sorted(set(gra.breaking) & set(gra.forming))
     if both:
         msg = f"Bonds {both} are both breaking and forming"
         raise ValueError(msg)
 
 
-def _sorted_by_site[T: _LS | StereoChange](
+def _sorted_by_site[T: Stereo | StereoChange](
     items: Iterable[T], what: str
 ) -> tuple[T, ...]:
     """The items sorted by site (atom sites first), raising if two share a site."""
@@ -466,29 +460,29 @@ def _sorted_by_site[T: _LS | StereoChange](
     return tuple(by_site[key] for key in sorted(by_site, key=_site_key))
 
 
-def _check_stereo(g: _StereoGraph) -> None:
+def _check_stereo(gra: _StereoGraph) -> None:
     """Check each LS against the bonds of the side where it lives (P30)."""
-    n = len(g.symbols)
-    lss = [*g.atom_stereo, *g.bond_stereo]
-    if isinstance(g, StereoMolGraph):
-        adjacency = _adjacency(n, g.bonds)
+    n = len(gra.symbols)
+    lss = [*gra.atom_stereo, *gra.bond_stereo]
+    if isinstance(gra, StereoMolGraph):
+        adjacency = _adjacency(n, gra.bonds)
         for ls in lss:
             _check_ls(ls, adjacency, exact=True)
         return
-    both = {_site(ls) for ls in lss} & {_site(c) for c in g.stereo_changes}
+    both = {_site(ls) for ls in lss} & {_site(c) for c in gra.stereo_changes}
     if both:
         msg = f"Sites both unchanged and changing: {sorted(both, key=_site_key)}"
         raise ValueError(msg)
-    reactant = _adjacency(n, set(g.bonds) - set(g.forming))
-    product = _adjacency(n, set(g.bonds) - set(g.breaking))
-    whole = _adjacency(n, g.bonds)
+    reactant = _adjacency(n, set(gra.bonds) - set(gra.forming))
+    product = _adjacency(n, set(gra.bonds) - set(gra.breaking))
+    whole = _adjacency(n, gra.bonds)
     # An unchanged LS holds on both sides
     for ls in lss:
         _check_ls(ls, reactant, exact=True)
         _check_ls(ls, product, exact=True)
     # A changing LS holds on its side; the TS slot only needs bonded atoms (a reacting
     # centre can have five neighbours in the TS graph)
-    for change in g.stereo_changes:
+    for change in gra.stereo_changes:
         if change.reactant:
             _check_ls(change.reactant, reactant, exact=True)
         if change.product:
@@ -497,7 +491,7 @@ def _check_stereo(g: _StereoGraph) -> None:
             _check_ls(change.ts, whole, exact=False)
 
 
-def _adjacency(n: int, bonds: Iterable[_Pair]) -> dict[int, set[int]]:
+def _adjacency(n: int, bonds: Iterable[AtomPair]) -> dict[int, set[int]]:
     adjacency: dict[int, set[int]] = {i: set() for i in range(n)}
     for i, j in bonds:
         adjacency[i].add(j)
@@ -505,7 +499,7 @@ def _adjacency(n: int, bonds: Iterable[_Pair]) -> dict[int, set[int]]:
     return adjacency
 
 
-def _check_ls(ls: _LS, adjacency: _Adjacency, *, exact: bool) -> None:
+def _check_ls(ls: Stereo, adjacency: _Adjacency, *, exact: bool) -> None:
     """Check that `ls` lists the neighbours of its atoms.
 
     With `exact`, the listed atoms are exactly the neighbours. Without it, each is a
@@ -536,7 +530,7 @@ def _check_ls(ls: _LS, adjacency: _Adjacency, *, exact: bool) -> None:
 
 
 def _check_neighbors(
-    ls: _LS,
+    ls: Stereo,
     atom: int,
     listed: Collection[int | None],
     neighbors_: Collection[int],
@@ -563,11 +557,11 @@ def _check_neighbors(
 # Helpers
 
 
-def _chain(ls: _LS) -> tuple[int, ...]:
+def _chain(ls: Stereo) -> tuple[int, ...]:
     return () if isinstance(ls, _ATOM_KINDS) else ls.chain
 
 
-def _site(item: _LS | StereoChange) -> _Site:
+def _site(item: Stereo | StereoChange) -> _Site:
     """The site of an LS, or of a change's LS (they share one)."""
     if isinstance(item, StereoChange):
         item = next(ls for ls in (item.reactant, item.product, item.ts) if ls)
@@ -586,23 +580,23 @@ def _site_key(site: _Site) -> tuple[int, ...]:
     return (0, site) if isinstance(site, int) else (1, *site)
 
 
-def _stereo_items(g: AnyGraph) -> tuple[_LS | StereoChange, ...]:
+def _stereo_items(gra: AnyGraph) -> tuple[Stereo | StereoChange, ...]:
     """Every LS and change of the graph (none for a graph without stereo)."""
-    if isinstance(g, MolGraph | ReactionGraph):
+    if isinstance(gra, MolGraph | ReactionGraph):
         return ()
-    items: tuple[_LS | StereoChange, ...] = (*g.atom_stereo, *g.bond_stereo)
-    if isinstance(g, StereoReactionGraph):
-        items += g.stereo_changes
+    items: tuple[Stereo | StereoChange, ...] = (*gra.atom_stereo, *gra.bond_stereo)
+    if isinstance(gra, StereoReactionGraph):
+        items += gra.stereo_changes
     return items
 
 
-def _fields(g: AnyGraph) -> dict[str, Any]:
+def _fields(gra: AnyGraph) -> dict[str, Any]:
     """The fields of the graph without `type`, to build a graph of another type."""
-    return {name: value for name, value in g if name != "type"}
+    return {name: value for name, value in gra if name != "type"}
 
 
 def _stereo_fields(
-    items: Iterable[_LS | StereoChange], *, reaction: bool
+    items: Iterable[Stereo | StereoChange], *, reaction: bool
 ) -> dict[str, list[Any]]:
     """The stereo fields that hold `items` (the constructor sorts them)."""
     items = list(items)

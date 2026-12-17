@@ -3,8 +3,6 @@
 Each is built from code; `tests/data/examples/<name>.json` holds its golden JSON.
 """
 
-from typing import cast
-
 from ._ccv import ts_graphs
 from ._low_t import low_t
 from ._reaction import reaction_graph
@@ -52,7 +50,10 @@ def stereoisomerization_ts() -> StereoReactionGraph:
     (11, 1, (), ())
     """
     g = reaction_graph(from_smiles(r"[CH2]/C=C\C"), from_smiles(r"[CH2]/C=C/C"))
-    change = cast("StereoChange", stereo_at(g, (1, 2)))
-    z, e = cast("PlanarBond", change.reactant), change.product
-    twist = AtropBond(atoms=z.atoms, parity=1)
-    return with_stereo(g, StereoChange(reactant=z, product=e, ts=twist))
+    match stereo_at(g, (1, 2)):
+        case StereoChange(reactant=PlanarBond() as z, product=e):
+            twist = AtropBond(atoms=z.atoms, parity=1)
+            return with_stereo(g, StereoChange(reactant=z, product=e, ts=twist))
+        case other:
+            msg = f"Expected a PlanarBond change at C2=C3, got {other!r}"
+            raise AssertionError(msg)

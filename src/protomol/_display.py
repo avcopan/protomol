@@ -42,6 +42,7 @@ from ._smiles import _has_twin_terminal_groups
 from ._stereo import AtropBond, PlanarBond, Stereo, Tetrahedral
 from ._types import (
     AnyGraph,
+    AtomPair,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -49,7 +50,6 @@ from ._types import (
     StereoReactionGraph,
 )
 
-type _Pair = tuple[int, int]
 type _Color = tuple[float, float, float]
 
 _SIZE = 300  # px, width and height
@@ -59,7 +59,7 @@ _BLUE: _Color = (0.0, 0.0, 1.0)
 _MAGENTA: _Color = (1.0, 0.0, 1.0)
 
 
-def display(gra: AnyGraph, *, atom_indices: bool = False) -> None:
+def display(gra: AnyGraph, /, *, atom_indices: bool = False) -> None:
     """Show the graph in Jupyter.
 
     The drawing shows a Lewis structure (bond orders, formal charges and radicals,
@@ -117,7 +117,7 @@ def _draw(gra: AnyGraph, drawer: Any, *, atom_indices: bool) -> Any:  # noqa: AN
 
 def _drawing_mol(
     gra: AnyGraph, *, atom_indices: bool
-) -> tuple[Chem.Mol, dict[_Pair, _Color], dict[int, _Color]]:
+) -> tuple[Chem.Mol, dict[AtomPair, _Color], dict[int, _Color]]:
     """The molecule to draw, its bond colours (by atom pair) and atom colours."""
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     breaking = set(gra.breaking) if reaction else set()
@@ -148,7 +148,7 @@ def _drawing_mol(
         if text:
             mol.GetAtomWithIdx(i).SetProp("atomNote", text)
 
-    bond_colors: dict[_Pair, _Color] = dict.fromkeys(breaking, _RED)
+    bond_colors: dict[AtomPair, _Color] = dict.fromkeys(breaking, _RED)
     bond_colors |= dict.fromkeys(forming, _BLUE)
     atom_colors: dict[int, _Color] = {}
     for ls in changes:
@@ -160,7 +160,7 @@ def _drawing_mol(
     return mol, bond_colors, atom_colors
 
 
-def _reactant_lewis(gra: AnyGraph, forming: set[_Pair]) -> Chem.Mol:
+def _reactant_lewis(gra: AnyGraph, forming: set[AtomPair]) -> Chem.Mol:
     """A Lewis structure of `gra`'s reactant side (all of `gra` for a species).
 
     If none fits (a reaction graph with the products' spin), single bonds, no charges.
@@ -201,7 +201,7 @@ def _reactant_stereo(gra: AnyGraph) -> tuple[list[Stereo], list[Stereo]]:
     return lss, changes
 
 
-def _chain_bonds(ls: PlanarBond | AtropBond) -> list[_Pair]:
+def _chain_bonds(ls: PlanarBond | AtropBond) -> list[AtomPair]:
     """The bonds from end1 through the chain to end2, as sorted pairs."""
     _, _, end1, end2, _, _ = ls.atoms
     path = [end1, *ls.chain, end2]
@@ -272,8 +272,8 @@ def _side(mol: Chem.Mol, ls: PlanarBond) -> set[int] | None:
 
 
 def _wedges(
-    mol: Chem.Mol, lss: Sequence[Stereo], avoid: set[_Pair]
-) -> dict[_Pair, bool]:
+    mol: Chem.Mol, lss: Sequence[Stereo], avoid: set[AtomPair]
+) -> dict[AtomPair, bool]:
     """A wedge (True) or hash (False) for each determined `Tetrahedral` and `AtropBond`.
 
     Keys are (from, to): the narrow end is on `from`. Each mark is checked by lifting
@@ -295,7 +295,7 @@ def _wedges(
         bond = (min(start, n), max(start, n))
         return (bond in avoid, n in stereo_atoms, not _is_h(mol, n), n)
 
-    wedges: dict[_Pair, bool] = {}
+    wedges: dict[AtomPair, bool] = {}
     for ls in lss:
         if ls.parity is None or isinstance(ls, PlanarBond):
             continue
@@ -329,7 +329,7 @@ def _read(ls: Tetrahedral | AtropBond, xyz: np.ndarray) -> Stereo:
     return _atrop_bond_from_coords(ls, xyz)
 
 
-def _set_wedges(mol: Chem.RWMol, wedges: dict[_Pair, bool]) -> None:
+def _set_wedges(mol: Chem.RWMol, wedges: dict[AtomPair, bool]) -> None:
     """Re-add each wedge's bond from its narrow end, with its direction."""
     for (i, j), up in wedges.items():
         order = mol.GetBondBetweenAtoms(i, j).GetBondType()

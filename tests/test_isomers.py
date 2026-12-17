@@ -53,7 +53,7 @@ def test_plain_graph_rejected() -> None:
     """A `MolGraph` gets its sites from a scheme first (P83), with its atom indices."""
     smg = pm.from_smiles("CC(O)CC")
     gra = pm.without_stereo(smg)
-    with pytest.raises(TypeError, match=r"stereoisomers\(low_t\(g\)\)"):
+    with pytest.raises(TypeError, match=r"stereoisomers\(low_t\(gra\)\)"):
         pm.stereoisomers(gra)  # ty: ignore[no-matching-overload]
     isos = pm.stereoisomers(pm.low_t(gra))
     assert isos == pm.stereoisomers(smg)

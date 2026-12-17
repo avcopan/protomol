@@ -33,8 +33,8 @@ from ._stereo import (
 )
 from ._ts import _ts_sites, _ts_slot, _undetermined
 from ._types import (
-    _LS,
     AnyGraph,
+    AtomPair,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -122,7 +122,7 @@ class GeometryMismatches:
     missing_bonds: tuple[tuple[int, int], ...]
     extra_bonds: tuple[tuple[int, int], ...]
     reacting_bonds: tuple[tuple[int, int], ...]
-    stereo: tuple[int | tuple[int, int], ...]
+    stereo: tuple[int | AtomPair, ...]
 
     def __bool__(self) -> bool:
         """True if the graph and the geometry disagree anywhere."""
@@ -131,7 +131,7 @@ class GeometryMismatches:
         )
 
 
-def geometry_mismatches(gra: AnyGraph, geo: Geometry) -> GeometryMismatches:
+def geometry_mismatches(gra: AnyGraph, /, geo: Geometry) -> GeometryMismatches:
     """Where the graph and the geometry disagree, atom i on atom i.
 
     Bonds are perceived from covalent radii as `from_geometry` perceives them, and each
@@ -201,7 +201,7 @@ def _check_symbols(gra: AnyGraph, geo: Geometry) -> None:
         raise GraphError(msg)
 
 
-def embed(gra: MolGraph | StereoMolGraph) -> Geometry:
+def embed(gra: MolGraph | StereoMolGraph, /) -> Geometry:
     """A 3D geometry of the graph, in its atom order, with its charge and spin.
 
     RDKit's ETKDG embeds a Lewis structure of the graph (`_lewis`), with each determined
@@ -349,18 +349,20 @@ def _spread_fragments(mol: Chem.Mol, xyz: _Coords) -> _Coords:
 
 
 @overload
-def with_parities(g: StereoMolGraph, geo: Geometry) -> StereoMolGraph: ...
+def with_parities(gra: StereoMolGraph, /, geo: Geometry) -> StereoMolGraph: ...
 @overload
-def with_parities(g: StereoReactionGraph, geo: Geometry) -> StereoReactionGraph: ...
 def with_parities(
-    g: StereoMolGraph | StereoReactionGraph, geo: Geometry
+    gra: StereoReactionGraph, /, geo: Geometry
+) -> StereoReactionGraph: ...
+def with_parities(
+    gra: StereoMolGraph | StereoReactionGraph, /, geo: Geometry
 ) -> StereoMolGraph | StereoReactionGraph:
-    """`g` with each undetermined parity the coordinates decide, atom i on atom i.
+    """`gra` with each undetermined parity the coordinates decide, atom i on atom i.
 
     A determined parity is never changed and no site is added or removed; a parity the
     coordinates don't decide (a flat centre, a bond twisted by about 90°) stays
     undetermined. It uses `from_geometry`'s readers and thresholds. On a species this
-    is how a scheme's added sites get their parities (P57): `with_parities(low_t(g),
+    is how a scheme's added sites get their parities (P57): `with_parities(low_t(gra),
     geo)`.
 
     On a reaction graph, `geo` is the saddle point's (P97). Each undetermined unchanged
@@ -382,14 +384,16 @@ def with_parities(
     Raises:
         GraphError: If the geometry's symbols differ from the graph's.
     """
-    _check_symbols(g, geo)
+    _check_symbols(gra, geo)
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
-    if isinstance(g, StereoReactionGraph):
-        return _with_reaction_parities(g, xyz)
+    if isinstance(gra, StereoReactionGraph):
+        return _with_reaction_parities(gra, xyz)
     lss = [
-        _read(ls, xyz) for ls in (*g.atom_stereo, *g.bond_stereo) if ls.parity is None
+        _read(ls, xyz)
+        for ls in (*gra.atom_stereo, *gra.bond_stereo)
+        if ls.parity is None
     ]
-    return with_stereo(g, *lss)
+    return with_stereo(gra, *lss)
 
 
 def _with_reaction_parities(
@@ -398,7 +402,7 @@ def _with_reaction_parities(
     """P97: side slots and unchanged LS read at the TS, `ts` slots by the rules."""
     no_bond_change = not (gra.breaking or gra.forming)
     sites = set(_ts_sites(gra))
-    items: list[_LS | StereoChange] = [
+    items: list[Stereo | StereoChange] = [
         _read(ls, xyz)
         for ls in (*gra.atom_stereo, *gra.bond_stereo)
         if ls.parity is None
@@ -420,7 +424,7 @@ def _with_reaction_parities(
 
 def _ts_from_sides(
     change: StereoChange, gra: StereoReactionGraph, xyz: _Coords
-) -> _LS | None:
+) -> Stereo | None:
     """The `ts` slot the rules give for the sides; of several, the one `xyz` reads."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # a change no rule covers: `low_t` warned
@@ -433,12 +437,12 @@ def _ts_from_sides(
     return got if got.parity is not None and got in options else _undetermined(first)
 
 
-def _read_slot(ls: _LS | None, xyz: _Coords) -> _LS | None:
+def _read_slot(ls: Stereo | None, xyz: _Coords) -> Stereo | None:
     """A side slot read from the coordinates if it is undetermined."""
     return ls if ls is None or ls.parity is not None else _read(ls, xyz)
 
 
-def _read[S: _LS](ls: S, xyz: _Coords) -> S:
+def _read[S: Stereo](ls: S, xyz: _Coords) -> S:
     """`ls` read from the coordinates, or as it is for a kind no reader covers."""
     try:
         got = _ls_from_coords(ls, xyz)

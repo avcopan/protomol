@@ -13,7 +13,7 @@ of the graph without its chain LS, it keeps the one with the smallest canonical 
 graph without a chain LS gets the back-end's numbering as it is (P45).
 """
 
-from typing import Any, overload
+from typing import Any
 
 from ._backend import ChainItem, automorphisms, canon_numbering, chain_items
 from ._json import to_json
@@ -22,15 +22,14 @@ from ._stereo import (
     AtropBond,
     Octahedral,
     PlanarBond,
+    Stereo,
     StereoChange,
     Tetrahedral,
     TrigonalBipyramidal,
     invert,
 )
 from ._types import (
-    _LS,
     AnyGraph,
-    MolGraph,
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
@@ -38,15 +37,7 @@ from ._types import (
 )
 
 
-# The precise overload keeps the type (`MolGraph` in, `MolGraph` out); the `AnyGraph`
-# one accepts a union, which a constrained type variable rejects (P59).
-@overload
-def canonical_form[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)](
-    gra: G,
-) -> tuple[G, tuple[int, ...]]: ...
-@overload
-def canonical_form(gra: AnyGraph) -> tuple[AnyGraph, tuple[int, ...]]: ...
-def canonical_form(gra: AnyGraph) -> tuple[AnyGraph, tuple[int, ...]]:
+def canonical_form[G: AnyGraph](gra: G, /) -> tuple[G, tuple[int, ...]]:
     """The canonical graph and the atom map to it: `(canonical, atom_map)`.
 
     Atom k of `canonical` is atom `atom_map[k]` of `gra` (AutoStorage's `atom_map`
@@ -88,7 +79,7 @@ def _smallest_chain_relabelling(canonical: AnyGraph) -> tuple[int, ...]:
 
 def _atoms(items: frozenset[ChainItem]) -> set[int]:
     """The atoms of chain items: chain LS, or stereo changes with one in a slot."""
-    lss: list[_LS] = []
+    lss: list[Stereo] = []
     for item in items:
         if isinstance(item, StereoChange):
             lss.extend(
@@ -104,7 +95,7 @@ def _atoms(items: frozenset[ChainItem]) -> set[int]:
     return atoms
 
 
-def canonical_json(gra: AnyGraph) -> str:
+def canonical_json(gra: AnyGraph, /) -> str:
     """The JSON of the canonical graph: `to_json(canonical_form(gra)[0])`.
 
     The value AutoStorage stores for a graph identity (P47).
@@ -117,17 +108,9 @@ def canonical_json(gra: AnyGraph) -> str:
     return to_json(canonical)
 
 
-@overload
-def canonical_direction[R: (ReactionGraph, StereoReactionGraph)](
-    gra: R,
-) -> tuple[R, bool]: ...
-@overload
-def canonical_direction(
-    gra: ReactionGraph | StereoReactionGraph,
-) -> tuple[ReactionGraph | StereoReactionGraph, bool]: ...
-def canonical_direction(
-    gra: ReactionGraph | StereoReactionGraph,
-) -> tuple[ReactionGraph | StereoReactionGraph, bool]:
+def canonical_direction[R: ReactionGraph | StereoReactionGraph](
+    gra: R, /
+) -> tuple[R, bool]:
     """`gra` or its reverse with the smaller canonical JSON, and whether reversed.
 
     A reaction graph and its `reverse` describe one TS from the two sides, and their
@@ -159,17 +142,7 @@ def canonical_direction(
 _CHIRAL_KINDS = (Tetrahedral, TrigonalBipyramidal, Octahedral, AtropBond)
 
 
-@overload
-def enantiomer[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)](
-    gra: G,
-) -> G: ...
-@overload
-def enantiomer(
-    gra: ReactionGraph | StereoReactionGraph,
-) -> ReactionGraph | StereoReactionGraph: ...
-@overload
-def enantiomer(gra: AnyGraph) -> AnyGraph: ...
-def enantiomer(gra: AnyGraph) -> AnyGraph:
+def enantiomer[G: AnyGraph](gra: G, /) -> G:
     """The mirror image: every chiral LS inverted, atom indices kept.
 
     `Tetrahedral`, `AtropBond`, `TrigonalBipyramidal` and `Octahedral` LS with a
@@ -207,7 +180,7 @@ def enantiomer(gra: AnyGraph) -> AnyGraph:
     return type(gra)(**data)
 
 
-def is_chiral(gra: AnyGraph) -> bool:
+def is_chiral(gra: AnyGraph, /) -> bool:
     """Whether the graph differs from its mirror image, up to atom numbering.
 
     `canonical_json(enantiomer(gra)) != canonical_json(gra)`. A reaction graph is
@@ -223,17 +196,7 @@ def is_chiral(gra: AnyGraph) -> bool:
     return _mirror_key(enantiomer(gra)) != _mirror_key(gra)
 
 
-@overload
-def canonical_enantiomer[
-    G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)
-](gra: G) -> G: ...
-@overload
-def canonical_enantiomer(
-    gra: ReactionGraph | StereoReactionGraph,
-) -> ReactionGraph | StereoReactionGraph: ...
-@overload
-def canonical_enantiomer(gra: AnyGraph) -> AnyGraph: ...
-def canonical_enantiomer(gra: AnyGraph) -> AnyGraph:
+def canonical_enantiomer[G: AnyGraph](gra: G, /) -> G:
     """`gra` or its `enantiomer`, whichever has the smaller canonical JSON.
 
     A reproducible choice of one of two mirror images (like InChI's `/m0`); a tie
@@ -262,9 +225,9 @@ def _mirror_key(gra: AnyGraph) -> str:
     return canonical_json(gra)
 
 
-def _mirror_ls[S: _LS](ls: S) -> S:
+def _mirror_ls[S: Stereo](ls: S) -> S:
     return invert(ls) if isinstance(ls, _CHIRAL_KINDS) else ls
 
 
-def _mirror_slot(ls: _LS | None) -> _LS | None:
+def _mirror_slot(ls: Stereo | None) -> Stereo | None:
     return None if ls is None else _mirror_ls(ls)
