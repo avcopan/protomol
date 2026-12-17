@@ -20,7 +20,7 @@ from autogeom.exc import GeometryConversionError
 from rdkit import Chem
 from rdkit.Chem import rdDistGeom
 
-from ._lewis import _lewis
+from ._lewis import _lewis, _stopgap_fragments
 from ._smiles import _from_rdkit_mol
 from ._stereo import (
     AtropBond,
@@ -97,7 +97,9 @@ def from_geometry(geo: Geometry) -> StereoMolGraph:
         mol = rd.from_connectivity(geo.symbols, bonds, charge=geo.charge, spin=geo.spin)
     except GeometryConversionError as err:
         raise GraphError(str(err)) from err
-    gra = _from_rdkit_mol(mol, charge=geo.charge, spin=geo.spin)
+    # Stopgap until from_geometry takes fragments (protomol#21)
+    fragments = _stopgap_fragments(geo.symbols, bonds, charge=geo.charge, spin=geo.spin)
+    gra = _from_rdkit_mol(mol, charge=geo.charge, spin=geo.spin, fragments=fragments)
     return _with_parities_from(gra, np.asarray(geo.coordinates, dtype=np.float64))
 
 

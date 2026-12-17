@@ -110,7 +110,9 @@ def low_t(
 
 def _low_t_species(gra: MolGraph | StereoMolGraph) -> StereoMolGraph:
     """`low_t` of a species graph."""
-    perceived = _from_rdkit_mol(_lewis(gra), charge=gra.charge, spin=gra.spin)
+    perceived = _from_rdkit_mol(
+        _lewis(gra), charge=gra.charge, spin=gra.spin, fragments=gra.fragments
+    )
     if not isinstance(gra, StereoMolGraph):
         return perceived
     given = {site(ls): ls for ls in (*gra.atom_stereo, *gra.bond_stereo)}
@@ -118,7 +120,11 @@ def _low_t_species(gra: MolGraph | StereoMolGraph) -> StereoMolGraph:
         _kept(given.get(site(ls)), ls)
         for ls in (*perceived.atom_stereo, *perceived.bond_stereo)
     ]
-    return StereoMolGraph(**_base_fields(gra), **_stereo_fields(lss, reaction=False))
+    return StereoMolGraph(
+        **_base_fields(gra),
+        fragments=gra.fragments,
+        **_stereo_fields(lss, reaction=False),
+    )
 
 
 def _base_fields(gra: _Graph) -> dict[str, Any]:

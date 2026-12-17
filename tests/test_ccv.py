@@ -88,7 +88,7 @@ def test_stereo_isomorphism_survives_relabelling() -> None:
 def test_ts_graphs_rejects_different_spin() -> None:
     """Reactants and products with different spins raise."""
     with pytest.raises(ValueError, match="spin"):
-        pm.ts_graphs(pm.from_smiles("CCO"), pm.from_smiles("[CH2]O.[CH3]"))
+        pm.ts_graphs(pm.from_smiles("CCO"), pm.from_smiles("[CH2]O.[CH3]", spin=2))
 
 
 def _assert_h_transfer(ts: pm.ReactionGraph | pm.StereoReactionGraph) -> None:

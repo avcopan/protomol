@@ -20,7 +20,7 @@ def to_json(gra: AnyGraph, /) -> str:
 
     >>> from protomol import MolGraph
     >>> to_json(MolGraph(symbols=["H", "H"], bonds=[(1, 0)]))
-    '{"type":"MolGraph","symbols":["H","H"],"bonds":[[0,1]],"charge":0,"spin":0}'
+    '{"type":"MolGraph","symbols":["H","H"],"bonds":[[0,1]],"charge":0,"spin":0,"fragments":[{"atoms":[0,1],"charge":0,"spin":0}]}'
     """
     return gra.model_dump_json()
 

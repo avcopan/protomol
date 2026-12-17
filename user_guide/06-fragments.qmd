@@ -3,8 +3,9 @@ title: Several molecules
 ---
 
 ::: {.callout-note}
-Planned: the whole page (`docs/adr/0001-fragments.md`, protomol#11). Every block shows the
-interface to build, so none of them run yet.
+Partly planned (`docs/adr/0001-fragments.md`, protomol#11): fragments on molecule graphs
+are live; splitting and combining (protomol#20), `from_geometry` (#21) and reaction
+graphs (#22) are to come. A plain code block shows the interface to build.
 :::
 
 One graph can hold several molecules: the reactants of a bimolecular reaction, or a van der
@@ -32,15 +33,16 @@ choice, among the values the fragment spins can couple to:
 in the order of their lowest atoms. A connected graph has one.
 
 ```python
-g = pm.from_smiles("[CH3].[O][O]", spin=1)
+>>> import protomol as pm
+>>> g = pm.from_smiles("[CH3].[O][O]", spin=1)
+>>> g.charge, g.spin
+(0, 1)
+>>> g.fragments
+(Fragment(atoms=(0, 3, 4, 5), charge=0, spin=1),
+ Fragment(atoms=(1, 2), charge=0, spin=2))
+>>> pm.from_smiles("[CH3]").fragments
+(Fragment(atoms=(0, 1, 2, 3), charge=0, spin=1),)
 
-g.charge, g.spin          # (0, 1): the totals
-g.fragments
-# (Fragment(atoms=(0, 3, 4, 5), charge=0, spin=1),
-#  Fragment(atoms=(1, 2), charge=0, spin=2))
-
-pm.from_smiles("[CH3]").fragments
-# (Fragment(atoms=(0, 1, 2, 3), charge=0, spin=1),)
 ```
 
 The constructor checks the fragments against the bonds: each fragment's atoms are exactly
@@ -48,15 +50,21 @@ one connected piece, the charges sum to `charge`, and the spins can couple to `s
 graph's fragments can never disagree with its bonds:
 
 ```python
-pm.MolGraph(
-    symbols=["O", "H", "H"],
-    bonds=[(0, 1)],
-    spin=2,
-    fragments=[
-        pm.Fragment(atoms=[0, 1], charge=0, spin=1),
-        pm.Fragment(atoms=[2], charge=0, spin=1),
-    ],
-)
+>>> oh_h = pm.MolGraph(
+...     symbols=["O", "H", "H"],
+...     bonds=[(0, 1)],
+...     spin=2,
+...     fragments=[
+...         pm.Fragment(atoms=[0, 1], charge=0, spin=1),
+...         pm.Fragment(atoms=[2], charge=0, spin=1),
+...     ],
+... )
+>>> pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1)], spin=2)  # doctest: +ELLIPSIS
+Traceback (most recent call last):
+...
+pydantic_core._pydantic_core.ValidationError: 1 validation error for MolGraph
+  Value error, The graph has 2 fragments, [(0, 1), (2,)]; give `fragments` ...
+
 ```
 
 ## Splitting and combining
@@ -82,8 +90,20 @@ as drawn (formal charges, and each fragment's radicals as its spin), or the grap
 `combine`. The total spin is inferred only when one value is possible:
 
 ```python
+>>> pm.from_smiles("[O].[H][H]").spin
+2
+>>> pm.from_smiles("[CH3].[CH3]")  # doctest: +ELLIPSIS
+Traceback (most recent call last):
+...
+protomol._types.GraphError: 1 validation error for StereoMolGraph
+  Value error, Fragment spins 1 and 1 couple to 0 or 2; give `spin` ...
+
+```
+
+and `combine` (protomol#20) follows the same rule:
+
+```python
 pm.combine(pm.from_smiles("[O]"), pm.from_smiles("[H][H]")).spin   # 2, the only choice
-pm.from_smiles("[CH3].[CH3]")             # GraphError: spins 1 and 1 couple to 0 or 2; give spin
 ```
 
 A geometry has only the totals, so a geometry of several molecules needs its fragments.
@@ -134,12 +154,20 @@ form, and the JSON. Radicals and ions with the same totals are different species
 reactions that give them have different identities:
 
 ```python
-radicals = pm.from_smiles("[CH3].[CH3]", spin=0)
-ions = pm.from_smiles("[CH3+].[CH3-]")
+>>> radicals = pm.from_smiles("[CH3].[CH3]", spin=0)
+>>> ions = pm.from_smiles("[CH3+].[CH3-]")
+>>> (radicals.charge, radicals.spin) == (ions.charge, ions.spin)
+True
+>>> pm.canonical_json(radicals) == pm.canonical_json(ions)
+False
+>>> pm.isomorphism(radicals, ions) is None
+True
 
-(radicals.charge, radicals.spin) == (ions.charge, ions.spin)      # True
-pm.canonical_json(radicals) == pm.canonical_json(ions)            # False
+```
 
+For reaction graphs (protomol#22):
+
+```python
 ethane = pm.from_smiles("CC")
 (homolysis,) = pm.ts_graphs(ethane, radicals)
 (heterolysis,) = pm.ts_graphs(ethane, ions)
@@ -150,7 +178,7 @@ pm.canonical_json(homolysis) == pm.canonical_json(heterolysis)    # False
 The JSON always has the fragments, for a single molecule too:
 
 ```python
-pm.to_json(pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)]))
-# '{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1,
-#   "fragments":[{"atoms":[0,1],"charge":0,"spin":1}]}'   (one line)
+>>> pm.to_json(pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)]))
+'{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1,"fragments":[{"atoms":[0,1],"charge":0,"spin":1}]}'
+
 ```

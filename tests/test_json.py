@@ -161,3 +161,17 @@ def test_graph_field_of_a_pydantic_model(g: AnyGraph) -> None:
     copy = _Record.model_validate_json(record.model_dump_json())
     assert type(copy.graph) is type(g)
     assert copy == record
+
+
+def test_fragments_round_trip() -> None:
+    """A disconnected graph's fragments are written and read back."""
+    gra = pm.from_smiles("[CH3+].[O-][O]")
+    assert '"fragments":[{"atoms":[0,3,4,5],"charge":1,"spin":0}' in pm.to_json(gra)
+    assert pm.from_json(pm.to_json(gra)) == gra
+
+
+def test_disconnected_json_without_fragments_raises() -> None:
+    """JSON from before fragments can't say a disconnected graph's fragments."""
+    old = '{"type":"MolGraph","symbols":["H","H"],"bonds":[],"charge":0,"spin":0}'
+    with pytest.raises(pm.GraphError, match="give `fragments`"):
+        pm.from_json(old)
