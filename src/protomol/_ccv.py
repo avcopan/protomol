@@ -21,9 +21,9 @@ from ._compare import deduplicate, isomorphism
 from ._reaction import products as _products
 from ._reaction import reactants as _reactants
 from ._reaction import reaction_graph, relabel, reverse
-from ._stereo import AtropBond, PlanarBond, StereoChange, Tetrahedral, isomers
+from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange, Tetrahedral, isomers
 from ._types import (
-    _LS,
+    AtomPair,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -34,7 +34,6 @@ from ._types import (
     with_stereo,
 )
 
-type _Pair = tuple[int, int]
 type _BondSymbol = tuple[str, str]
 
 _PERIODIC_TABLE = Chem.GetPeriodicTable()
@@ -170,7 +169,7 @@ def _stereo_channels(
     """
     reacting = {atom for bond in (*srg.breaking, *srg.forming) for atom in bond}
     touched: list[list[StereoChange]] = []
-    untouched: list[_LS] = []
+    untouched: list[Stereo] = []
     for item in (*srg.atom_stereo, *srg.bond_stereo, *srg.stereo_changes):
         if isinstance(item, StereoChange):
             if _touches(item, reacting):
@@ -230,11 +229,11 @@ class _CCV:
     products: MolGraph | StereoMolGraph
 
     @functools.cached_property
-    def reactant_bond_symbols(self) -> dict[_Pair, _BondSymbol]:
+    def reactant_bond_symbols(self) -> dict[AtomPair, _BondSymbol]:
         return _bond_symbols(self.reactants)
 
     @functools.cached_property
-    def product_bond_symbols(self) -> dict[_Pair, _BondSymbol]:
+    def product_bond_symbols(self) -> dict[AtomPair, _BondSymbol]:
         return _bond_symbols(self.products)
 
     @functools.cached_property
@@ -269,7 +268,7 @@ class _CCV:
         self, *, extra_breaks: int = 2
     ) -> Iterator[tuple[ReactionGraph, dict[int, int]]]:
         """Every result with distinct bond changes and the fewest extra broken bonds."""
-        seen: list[tuple[frozenset[_Pair], frozenset[_Pair]]] = []
+        seen: list[tuple[frozenset[AtomPair], frozenset[AtomPair]]] = []
         for num_extra in range(extra_breaks + 1):
             for extra_cv in self._extra_breaking_bond_count_vectors(num_extra):
                 results = itertools.chain.from_iterable(
@@ -297,7 +296,7 @@ class _CCV:
 
     def _breaking_bond_patterns(
         self, extra_cv: Counter[_BondSymbol]
-    ) -> Iterator[tuple[tuple[_Pair, ...], tuple[_Pair, ...]]]:
+    ) -> Iterator[tuple[tuple[AtomPair, ...], tuple[AtomPair, ...]]]:
         rcv0 = self.reactant_bond_count_vector
         pcv0 = self.product_bond_count_vector
         rcv = (rcv0 - pcv0) + extra_cv
@@ -308,11 +307,11 @@ class _CCV:
         )
 
     @functools.cached_property
-    def _broken_cache(self) -> dict[tuple[bool, tuple[_Pair, ...]], "_Broken"]:
+    def _broken_cache(self) -> dict[tuple[bool, tuple[AtomPair, ...]], "_Broken"]:
         return {}
 
     def _broken(
-        self, gra: MolGraph | StereoMolGraph, bonds: Sequence[_Pair]
+        self, gra: MolGraph | StereoMolGraph, bonds: Sequence[AtomPair]
     ) -> "_Broken":
         """`gra` (the reactants or the products) without `bonds`, cached."""
         key = (gra is self.reactants, tuple(bonds))
@@ -324,9 +323,9 @@ class _CCV:
 
     def _transition_graphs(
         self,
-        break_bonds1: Sequence[_Pair],
-        break_bonds2: Sequence[_Pair],
-        seen: list[tuple[frozenset[_Pair], frozenset[_Pair]]],
+        break_bonds1: Sequence[AtomPair],
+        break_bonds2: Sequence[AtomPair],
+        seen: list[tuple[frozenset[AtomPair], frozenset[AtomPair]]],
     ) -> Iterator[tuple[ReactionGraph, dict[int, int]]]:
         """The TS graphs whose broken reactants match the broken products.
 
@@ -369,7 +368,7 @@ class _Broken:
     """One side's graph without the bonds it breaks, for `_partial_isomorphisms`."""
 
     graph: nx.Graph
-    bonds: tuple[_Pair, ...]
+    bonds: tuple[AtomPair, ...]
 
     @functools.cached_property
     def colours(self) -> dict[int, str]:
@@ -473,17 +472,17 @@ def _partial_isomorphisms(
         yield from search({}, first)
 
 
-def _bond_symbols(gra: MolGraph | StereoMolGraph) -> dict[_Pair, _BondSymbol]:
+def _bond_symbols(gra: MolGraph | StereoMolGraph) -> dict[AtomPair, _BondSymbol]:
     """The sorted pair of element symbols of each bond."""
     s = gra.symbols
     return {(i, j): (min(s[i], s[j]), max(s[i], s[j])) for i, j in gra.bonds}
 
 
 def _count_vector_bond_combinations(
-    cv: Counter[_BondSymbol], symbs: dict[_Pair, _BondSymbol]
-) -> Iterator[tuple[_Pair, ...]]:
+    cv: Counter[_BondSymbol], symbs: dict[AtomPair, _BondSymbol]
+) -> Iterator[tuple[AtomPair, ...]]:
     """The bond combinations with the counts of `cv`."""
-    keys: defaultdict[_BondSymbol, list[_Pair]] = defaultdict(list)
+    keys: defaultdict[_BondSymbol, list[AtomPair]] = defaultdict(list)
     for key, symb in symbs.items():
         keys[symb].append(key)
     per_symbol = [itertools.combinations(keys[s], count) for s, count in cv.items()]

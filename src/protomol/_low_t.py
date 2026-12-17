@@ -1,4 +1,4 @@
-"""`low_t(g)`: the low-T scheme's sites on any graph (P54, P57).
+"""`low_t(gra)`: the low-T scheme's sites on any graph (P54, P57).
 
 The sites come from a perceived Lewis structure (`_lewis`) through the pipeline
 `from_smiles` and `from_geometry` share (`_from_rdkit_mol`); the given graph's parities
@@ -15,7 +15,7 @@ from ._compare import _isomorphism
 from ._lewis import _lewis
 from ._reaction import products, reactants, relabel
 from ._smiles import _MAX_CONFIGURATIONS, _from_rdkit_mol, _is_terminal_group
-from ._stereo import AtropBond, PlanarBond, StereoChange, invert, isomers, site
+from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange, invert, isomers, site
 from ._ts import (
     _centres,
     _reacting_core,
@@ -24,7 +24,6 @@ from ._ts import (
     _with_ts_slot,
 )
 from ._types import (
-    _LS,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -40,11 +39,11 @@ from ._types import (
 
 
 @overload
-def low_t(g: MolGraph | StereoMolGraph) -> StereoMolGraph: ...
+def low_t(gra: MolGraph | StereoMolGraph, /) -> StereoMolGraph: ...
 @overload
-def low_t(g: ReactionGraph | StereoReactionGraph) -> StereoReactionGraph: ...
+def low_t(gra: ReactionGraph | StereoReactionGraph, /) -> StereoReactionGraph: ...
 def low_t(
-    g: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph,
+    gra: MolGraph | StereoMolGraph | ReactionGraph | StereoReactionGraph, /
 ) -> StereoMolGraph | StereoReactionGraph:
     """The graph with the low-T scheme's stereo sites (P54), keeping its parities.
 
@@ -78,18 +77,18 @@ def low_t(
     Raises:
         GraphError: If no Lewis structure fits the bonds, charge and spin.
     """
-    if isinstance(g, MolGraph | StereoMolGraph):
-        return _low_t_species(g)
-    rct = _low_t_species(reactants(g))
-    prd = _low_t_species(products(g))
+    if isinstance(gra, MolGraph | StereoMolGraph):
+        return _low_t_species(gra)
+    rct = _low_t_species(reactants(gra))
+    prd = _low_t_species(products(gra))
     rls = {_site(ls): ls for ls in (*rct.atom_stereo, *rct.bond_stereo)}
     pls = {_site(ls): ls for ls in (*prd.atom_stereo, *prd.bond_stereo)}
     ts = (
-        {_site(c): c.ts for c in g.stereo_changes if c.ts is not None}
-        if isinstance(g, StereoReactionGraph)
+        {_site(c): c.ts for c in gra.stereo_changes if c.ts is not None}
+        if isinstance(gra, StereoReactionGraph)
         else {}
     )
-    items: list[_LS | StereoChange] = []
+    items: list[Stereo | StereoChange] = []
     for key in sorted(rls.keys() | pls.keys(), key=_site_key):
         r, p, t = rls.get(key), pls.get(key), ts.get(key)
         if r == p and t is None:
@@ -98,15 +97,15 @@ def low_t(
         else:
             items.append(StereoChange(reactant=r, product=p, ts=t))
     data: dict[str, Any] = {
-        **_base_fields(g),
-        "breaking": g.breaking,
-        "forming": g.forming,
+        **_base_fields(gra),
+        "breaking": gra.breaking,
+        "forming": gra.forming,
     }
-    gra = _with_ts_slot(
+    ts_gra = _with_ts_slot(
         StereoReactionGraph(**data, **_stereo_fields(items, reaction=True))
     )
-    fixed = _fixed_sides(g, rct, "reactant") | _fixed_sides(g, prd, "product")
-    return _reaction_trivial(gra, fixed)
+    fixed = _fixed_sides(gra, rct, "reactant") | _fixed_sides(gra, prd, "product")
+    return _reaction_trivial(ts_gra, fixed)
 
 
 def _low_t_species(gra: MolGraph | StereoMolGraph) -> StereoMolGraph:
@@ -127,7 +126,7 @@ def _base_fields(g: _Graph) -> dict[str, Any]:
     return {name: getattr(g, name) for name in ("symbols", "bonds", "charge", "spin")}
 
 
-def _kept(given: _LS | None, perceived: _LS) -> _LS:
+def _kept(given: Stereo | None, perceived: Stereo) -> Stereo:
     """The given LS if it is the perceived site's LS with a parity, else the perceived.
 
     The same site means the same kind on the same atoms (and chain): the given LS
@@ -152,7 +151,7 @@ def _fixed_sides(
     g: ReactionGraph | StereoReactionGraph, side: StereoMolGraph, name: str
 ) -> set[tuple[str, _Site]]:
     """The (side, site) of each parity `low_t` fixed on a side: one `g` didn't give."""
-    given: dict[_Site, _LS] = {}
+    given: dict[_Site, Stereo] = {}
     if isinstance(g, StereoReactionGraph):
         gside = reactants(g) if name == "reactant" else products(g)
         given = {_site(ls): ls for ls in (*gside.atom_stereo, *gside.bond_stereo)}
@@ -237,7 +236,7 @@ def _reaction_trivial_pass(
         return gra
     core = _reacting_core(gra)
     rct = reactants(gra)
-    items: list[_LS | StereoChange] = [
+    items: list[Stereo | StereoChange] = [
         _undetermined(ls)
         for ls in (*gra.atom_stereo, *gra.bond_stereo)
         if ls.parity is not None
@@ -282,7 +281,7 @@ def _opened_change(
 
 
 def _is_reaction_trivial(
-    gra: StereoReactionGraph, item: _LS | StereoChange, memo: _Memo
+    gra: StereoReactionGraph, item: Stereo | StereoChange, memo: _Memo
 ) -> bool:
     """Whether `item` at its site gives the same reaction graph, whatever the others.
 
@@ -291,7 +290,7 @@ def _is_reaction_trivial(
     does on a species; the `ts` slots follow by the rules (`_settled`).
     """
     key = _site(item)
-    others: list[list[_LS] | list[StereoChange]] = [
+    others: list[list[Stereo] | list[StereoChange]] = [
         list(isomers(ls))
         for ls in (*gra.atom_stereo, *gra.bond_stereo)
         if ls.parity is None and _site(ls) != key
@@ -333,7 +332,7 @@ def _settled(gra: StereoReactionGraph) -> StereoReactionGraph:
     return _with_ts_slot(with_stereo(gra, *cleared) if cleared else gra)
 
 
-def _spectator_twins(ls: _LS, side: StereoMolGraph, core: frozenset[int]) -> bool:
+def _spectator_twins(ls: Stereo, side: StereoMolGraph, core: frozenset[int]) -> bool:
     """Whether a centre of `ls` has two equal terminal groups that don't react.
 
     Swapping the two groups is then an automorphism of the reaction graph, so the

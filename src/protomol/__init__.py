@@ -66,6 +66,7 @@ from ._stereo import (
 )
 from ._types import (
     AnyGraph,
+    AtomPair,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -80,6 +81,7 @@ from ._types import (
 
 __all__ = [
     "AnyGraph",
+    "AtomPair",
     "AtomStereo",
     "AtropBond",
     "BondStereo",

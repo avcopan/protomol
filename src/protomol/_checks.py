@@ -23,10 +23,10 @@ from ._geometry import (
     _radius_ratios,
     _read,
 )
-from ._stereo import site
+from ._stereo import Stereo, site
 from ._types import (
-    _LS,
     AnyGraph,
+    AtomPair,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -34,9 +34,6 @@ from ._types import (
     _site_key,
     with_stereo,
 )
-
-type _Site = int | tuple[int, int]
-type _Bond = tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -59,10 +56,10 @@ class ConnectivityChanges:
             lowest atom, if it has more than the graph; else empty.
     """
 
-    missing_bonds: tuple[_Bond, ...]
-    extra_bonds: tuple[_Bond, ...]
-    borderline_missing_bonds: tuple[_Bond, ...]
-    borderline_extra_bonds: tuple[_Bond, ...]
+    missing_bonds: tuple[AtomPair, ...]
+    extra_bonds: tuple[AtomPair, ...]
+    borderline_missing_bonds: tuple[AtomPair, ...]
+    borderline_extra_bonds: tuple[AtomPair, ...]
     fragments: tuple[tuple[int, ...], ...]
 
     def __bool__(self) -> bool:
@@ -84,34 +81,28 @@ class SaddlePointMismatches:
         severed_breaking_bonds: Breaking bonds already broken.
     """
 
-    distant_forming_bonds: tuple[_Bond, ...]
-    unstretched_breaking_bonds: tuple[_Bond, ...]
-    severed_breaking_bonds: tuple[_Bond, ...]
+    distant_forming_bonds: tuple[AtomPair, ...]
+    unstretched_breaking_bonds: tuple[AtomPair, ...]
+    severed_breaking_bonds: tuple[AtomPair, ...]
 
     def __bool__(self) -> bool:
         """True if the graph and the saddle point disagree anywhere."""
         return any(astuple(self))
 
 
+# Overloads because the body builds a stereo graph with `with_stereo`, which returns the
+# concrete class, not `G` (CODING_STANDARDS.md, "Typing")
 @overload
-def with_measured_parities(
-    gra: MolGraph, geo: Geometry
-) -> tuple[MolGraph, tuple[_Site, ...]]: ...
+def with_measured_parities[G: MolGraph | ReactionGraph](
+    gra: G, /, geo: Geometry
+) -> tuple[G, tuple[int | tuple[int, int], ...]]: ...
 @overload
+def with_measured_parities[S: StereoMolGraph | StereoReactionGraph](
+    gra: S, /, geo: Geometry
+) -> tuple[S, tuple[int | tuple[int, int], ...]]: ...
 def with_measured_parities(
-    gra: StereoMolGraph, geo: Geometry
-) -> tuple[StereoMolGraph, tuple[_Site, ...]]: ...
-@overload
-def with_measured_parities(
-    gra: ReactionGraph, geo: Geometry
-) -> tuple[ReactionGraph, tuple[_Site, ...]]: ...
-@overload
-def with_measured_parities(
-    gra: StereoReactionGraph, geo: Geometry
-) -> tuple[StereoReactionGraph, tuple[_Site, ...]]: ...
-def with_measured_parities(
-    gra: AnyGraph, geo: Geometry
-) -> tuple[AnyGraph, tuple[_Site, ...]]:
+    gra: AnyGraph, /, geo: Geometry
+) -> tuple[AnyGraph, tuple[int | tuple[int, int], ...]]:
     """`gra` with each parity the geometry contradicts flipped, and the sites flipped.
 
     Only the graph's determined parities are re-read: an undetermined one stays so
@@ -135,7 +126,7 @@ def with_measured_parities(
     if isinstance(gra, MolGraph | ReactionGraph):
         return gra, ()
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
-    corrections: list[_LS] = []
+    corrections: list[Stereo] = []
     for ls in (*gra.atom_stereo, *gra.bond_stereo):
         if ls.parity is None:
             continue
@@ -148,7 +139,7 @@ def with_measured_parities(
 
 
 def connectivity_changes(
-    gra: MolGraph | StereoMolGraph, geo: Geometry, *, margin: float = 0.1
+    gra: MolGraph | StereoMolGraph, /, geo: Geometry, *, margin: float = 0.1
 ) -> ConnectivityChanges:
     """The bonds a species graph and its geometry disagree on.
 
@@ -196,6 +187,7 @@ def connectivity_changes(
 
 def saddle_point_mismatches(
     gra: ReactionGraph | StereoReactionGraph,
+    /,
     geo: Geometry,
     *,
     nearest_margin: float = 0.2,
@@ -259,7 +251,7 @@ def saddle_point_mismatches(
     )
 
 
-def _fragments(natoms: int, bonds: set[_Bond]) -> tuple[tuple[int, ...], ...]:
+def _fragments(natoms: int, bonds: set[AtomPair]) -> tuple[tuple[int, ...], ...]:
     """The connected atom groups, each sorted, ordered by their lowest atom."""
     graph = nx.Graph()
     graph.add_nodes_from(range(natoms))

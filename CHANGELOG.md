@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `AtomPair` (`tuple[int, int]`), the public name for the atom pairs in signatures and
+  results (`ConnectivityChanges`, `SaddlePointMismatches`), which used private aliases
+  (avcopan/protomol#16).
+
+### Changed
+
+- The graph argument of every public function is positional-only and named `gra`;
+  passing it by keyword (`gra=`, `g=` or `srg=`) is no longer accepted
+  (avcopan/protomol#16).
+- Functions that return the type they're given have one signature with a type parameter
+  (`relabel[G: AnyGraph](gra: G, /, ...) -> G`) instead of one overload per graph type.
+  The precise return type is kept, and a union argument now type-checks too. Affected:
+  `relabel`, `reverse`, `canonical_form`, `canonical_direction`, `enantiomer`,
+  `canonical_enantiomer`, `remove_stereo`, and `with_measured_parities` (two overloads,
+  down from four) (avcopan/protomol#16).
+- Public signatures use `Stereo` for an LS, and spell out a site as
+  `int | tuple[int, int]`, instead of private aliases (avcopan/protomol#16).
+
 ## [0.0.7] - 2026-12-16
 
 ### Added

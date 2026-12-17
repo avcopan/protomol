@@ -117,7 +117,7 @@ def test_rotors_cyclic_ts() -> None:
 def test_rotors_take_stereo_graphs_only() -> None:
     """A plain graph gets its sites from a scheme first (P83)."""
     gra = pm.without_stereo(pm.from_smiles("CC"))
-    with pytest.raises(TypeError, match=r"rotors\(low_t\(g\)\)"):
+    with pytest.raises(TypeError, match=r"rotors\(low_t\(gra\)\)"):
         pm.rotors(gra)  # ty: ignore[invalid-argument-type]
     assert pm.rotors(pm.low_t(gra)) == [pm.Rotor(axis=(0, 1), top=(5, 6, 7))]
 
@@ -161,7 +161,7 @@ def test_umbrella_high_t_amine() -> None:
 def test_umbrellas_at_a_ts() -> None:
     """The condensed graph's neighbours count: the abstracting C has four."""
     assert pm.umbrellas(pm.examples.abstraction_ts()) == []
-    with pytest.raises(TypeError, match=r"umbrellas\(low_t\(g\)\)"):
+    with pytest.raises(TypeError, match=r"umbrellas\(low_t\(gra\)\)"):
         pm.umbrellas(pm.without_stereo(pm.from_smiles("[CH3]")))  # ty: ignore[invalid-argument-type]
 
 
@@ -214,5 +214,5 @@ def test_symmetry_number_at_a_ts() -> None:
     """
     assert pm.symmetry_number(pm.examples.abstraction_ts()) == 3
     assert pm.symmetry_number(pm.examples.stereoisomerization_ts()) == 3
-    with pytest.raises(TypeError, match=r"symmetry_number\(low_t\(g\)\)"):
+    with pytest.raises(TypeError, match=r"symmetry_number\(low_t\(gra\)\)"):
         pm.symmetry_number(pm.without_stereo(pm.from_smiles("C")))  # ty: ignore[invalid-argument-type]

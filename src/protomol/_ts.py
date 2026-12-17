@@ -17,6 +17,7 @@ from ._stereo import (
     AtropBond,
     OInt,
     PlanarBond,
+    Stereo,
     StereoChange,
     Tetrahedral,
     TrigonalBipyramidal,
@@ -24,7 +25,6 @@ from ._stereo import (
     site,
 )
 from ._types import (
-    _LS,
     MolGraph,
     ReactionGraph,
     StereoReactionGraph,
@@ -78,7 +78,7 @@ def _site_atoms(site: _Site) -> tuple[int, ...]:
     return (site,) if isinstance(site, int) else site
 
 
-def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[_LS | None]:
+def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[Stereo | None]:
     """The `ts` slot configurations of a change at a TS site, one per channel (P70).
 
     The first rule that applies:
@@ -117,7 +117,7 @@ def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[_LS | None]
         return [r]
     if r is None or p is None:
         return [_one_side_slot(r, p, gra)]
-    slots: list[_LS | None] | None = None
+    slots: list[Stereo | None] | None = None
     no_bond_change = not (gra.breaking or gra.forming)
     if isinstance(r, Tetrahedral) and isinstance(p, Tetrahedral):
         slots = (
@@ -148,7 +148,7 @@ def _ts_slot(change: StereoChange, gra: StereoReactionGraph) -> list[_LS | None]
 
 
 def _bond_end_swap(
-    r: _LS | None, p: _LS | None, gra: StereoReactionGraph
+    r: Stereo | None, p: Stereo | None, gra: StereoReactionGraph
 ) -> tuple[int, int] | None:
     """The (leaving, attacking) atoms of a `PlanarBond` end that swaps one, or None.
 
@@ -173,13 +173,13 @@ def _bond_end_swap(
     return None
 
 
-def _blanked[S: _LS](ls: S, atom: int) -> S:
+def _blanked[S: Stereo](ls: S, atom: int) -> S:
     """`ls` with `atom` replaced by None (same kind, parity and chain)."""
     atoms = tuple(None if a == atom else a for a in ls.atoms)
     return type(ls).model_validate({**dict(ls), "atoms": atoms})
 
 
-def _fallback_slot(r: _LS, p: _LS) -> _LS:
+def _fallback_slot(r: Stereo, p: Stereo) -> Stereo:
     """The undetermined slot of a change no rule covers, on the atoms both sides share.
 
     Each side keeps an atom only where the other side has it at the same set of places
@@ -203,11 +203,11 @@ def _fallback_slot(r: _LS, p: _LS) -> _LS:
     return min(candidates, key=lambda ls: (ls.kind, _sort_atoms(ls)))
 
 
-def _sort_atoms(ls: _LS) -> tuple[int, ...]:
+def _sort_atoms(ls: Stereo) -> tuple[int, ...]:
     return tuple(-1 if a is None else a for a in ls.atoms)
 
 
-def _places(ls: _LS) -> dict[int, frozenset[int]]:
+def _places(ls: Stereo) -> dict[int, frozenset[int]]:
     """Each atom of an LS and the set of centres it is on (a 3-ring atom: both ends)."""
     places: dict[int, set[int]] = {}
     for centre, subs in _centres(ls):
@@ -218,7 +218,7 @@ def _places(ls: _LS) -> dict[int, frozenset[int]]:
     return {a: frozenset(cs) for a, cs in places.items()}
 
 
-def _centres(ls: _LS) -> list[tuple[int, tuple[OInt, ...]]]:
+def _centres(ls: Stereo) -> list[tuple[int, tuple[OInt, ...]]]:
     """Each centre of an LS with its substituents: the atom, or a bond's two ends."""
     if isinstance(ls, PlanarBond | AtropBond):
         a, b, end1, end2, c, d = ls.atoms
@@ -230,7 +230,9 @@ def _centres(ls: _LS) -> list[tuple[int, tuple[OInt, ...]]]:
     return [(centre, ls.atoms[1:])]
 
 
-def _one_side_slot(r: _LS | None, p: _LS | None, gra: StereoReactionGraph) -> _LS:
+def _one_side_slot(
+    r: Stereo | None, p: Stereo | None, gra: StereoReactionGraph
+) -> Stereo:
     """The slot of a change with an LS on one side only (`_ts_slot`)."""
     ls = r if p is None else p
     assert ls is not None  # noqa: S101 (the caller checks)
@@ -242,7 +244,7 @@ def _one_side_slot(r: _LS | None, p: _LS | None, gra: StereoReactionGraph) -> _L
 
 def _centre_slot(
     r: Tetrahedral, p: Tetrahedral, gra: StereoReactionGraph
-) -> list[_LS | None] | None:
+) -> list[Stereo | None] | None:
     """The slot of a centre that swaps a neighbour (`_ts_slot`), or None if it doesn't.
 
     Inversion gives the backside TBP; retention the `Tetrahedral` with None where the
@@ -419,6 +421,6 @@ def _triple_bonds(
     )
 
 
-def _undetermined[S: _LS](ls: S) -> S:
+def _undetermined[S: Stereo](ls: S) -> S:
     """The LS with its parity unset (same kind, atoms and chain)."""
     return type(ls).model_validate({**dict(ls), "parity": None})

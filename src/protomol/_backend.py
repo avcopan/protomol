@@ -23,6 +23,7 @@ from ._stereo import (
     Octahedral,
     PlanarBond,
     SquarePlanar,
+    Stereo,
     StereoChange,
     Tetrahedral,
     TrigonalBipyramidal,
@@ -53,17 +54,8 @@ from ._vendor.stereomolgraph.graphs.scrg import (
 from ._vendor.stereomolgraph.graphs.smg import StereoMolGraph as _SmgSMG
 from ._vendor.stereomolgraph.periodic_table import SYMBOLS
 
-type _LS = (
-    Tetrahedral
-    | SquarePlanar
-    | TrigonalBipyramidal
-    | Octahedral
-    | PlanarBond
-    | AtropBond
-)
-
 # protomol LS class → stereomolgraph LS class, matched by name
-_LS_KINDS: tuple[type[_LS], ...] = (
+_LS_KINDS: tuple[type[Stereo], ...] = (
     Tetrahedral,
     SquarePlanar,
     TrigonalBipyramidal,
@@ -71,10 +63,10 @@ _LS_KINDS: tuple[type[_LS], ...] = (
     PlanarBond,
     AtropBond,
 )
-_TO_SMG_LS: dict[type[_LS], Any] = {
+_TO_SMG_LS: dict[type[Stereo], Any] = {
     cls: getattr(smg_ls, cls.__name__) for cls in _LS_KINDS
 }
-_FROM_SMG_LS: dict[Any, type[_LS]] = {
+_FROM_SMG_LS: dict[Any, type[Stereo]] = {
     getattr(smg_ls, cls.__name__): cls for cls in _LS_KINDS
 }
 
@@ -83,7 +75,7 @@ _FROM_SMG_LS: dict[Any, type[_LS]] = {
 type ChainItem = PlanarBond | AtropBond | StereoChange
 
 
-def to_smg(gra: AnyGraph) -> Any:  # noqa: ANN401  (stereomolgraph is untyped here)
+def to_smg(gra: AnyGraph, /) -> Any:  # noqa: ANN401  (stereomolgraph is untyped here)
     """The stereomolgraph graph of `gra` (of the matching type).
 
     A chain LS is dropped with a warning: stereomolgraph can't hold one.
@@ -136,7 +128,7 @@ def from_smg(
     return StereoMolGraph(**data)
 
 
-def canon_numbering(gra: AnyGraph) -> tuple[int, ...]:
+def canon_numbering(gra: AnyGraph, /) -> tuple[int, ...]:
     """A canonical atom order: canonical atom k is atom `order[k]` of `gra` (P22).
 
     The back-end's `canon_atom_num` on `to_smg(gra)`, as stereomolgraph gives it (P45).
@@ -175,7 +167,7 @@ class Matchable:
         return int(numpy_int_multiset_hash(self.colors))
 
 
-def matchable(gra: AnyGraph) -> Matchable:
+def matchable(gra: AnyGraph, /) -> Matchable:
     """`gra` prepared for `vf2pp`, with the labels the back-end's `__eq__` uses."""
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     stereo = isinstance(gra, StereoMolGraph | StereoReactionGraph)
@@ -224,7 +216,7 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
     return None
 
 
-def automorphisms(gra: AnyGraph) -> Iterator[tuple[int, ...]]:
+def automorphisms(gra: AnyGraph, /) -> Iterator[tuple[int, ...]]:
     """The automorphisms of `gra` without its chain LS, as atom maps (`relabel`'s).
 
     The back-end's VF2++ of the graph onto itself, comparing what `vf2pp` compares
@@ -253,7 +245,7 @@ def _maps(first: Matchable, second: Matchable) -> Iterator[tuple[int, ...]]:
 
 
 def chain_items(
-    gra: AnyGraph, atom_map: Sequence[int] | None = None
+    gra: AnyGraph, /, atom_map: Sequence[int] | None = None
 ) -> frozenset[ChainItem]:
     """What `to_smg` drops: the chain LS, and the stereo changes with one in a slot.
 
@@ -313,7 +305,7 @@ def _add_stereo(smg: Any, gra: StereoMolGraph | StereoReactionGraph) -> None:  #
             _set_change(smg, change)
 
 
-def _to_smg_ls(ls: _LS) -> Any:  # noqa: ANN401
+def _to_smg_ls(ls: Stereo) -> Any:  # noqa: ANN401
     """The stereomolgraph LS, or None (with a warning) for a chain LS."""
     if isinstance(ls, PlanarBond | AtropBond) and ls.chain:
         warnings.warn(
@@ -324,7 +316,7 @@ def _to_smg_ls(ls: _LS) -> Any:  # noqa: ANN401
     return _TO_SMG_LS[type(ls)](ls.atoms, ls.parity)
 
 
-def _from_smg_ls(ls: Any) -> _LS:  # noqa: ANN401
+def _from_smg_ls(ls: Any) -> Stereo:  # noqa: ANN401
     cls = _FROM_SMG_LS.get(type(ls))
     if cls is None:
         msg = f"protomol has no LS kind for {ls!r}"

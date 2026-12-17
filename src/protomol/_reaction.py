@@ -7,9 +7,8 @@ normalized and validated.
 from collections.abc import Sequence
 from typing import Any, overload
 
-from ._stereo import AtropBond, PlanarBond, StereoChange
+from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange
 from ._types import (
-    _LS,
     AnyGraph,
     GraphError,
     MolGraph,
@@ -82,7 +81,7 @@ def reaction_graph(
     assert isinstance(product, StereoMolGraph)  # noqa: S101 (for the type checker)
     rls = {_site(ls): ls for ls in (*reactant.atom_stereo, *reactant.bond_stereo)}
     pls = {_site(ls): ls for ls in (*product.atom_stereo, *product.bond_stereo)}
-    items: list[_LS | StereoChange] = []
+    items: list[Stereo | StereoChange] = []
     for site in sorted(rls.keys() | pls.keys(), key=_site_key):
         r, p = rls.get(site), pls.get(site)
         if r == p:
@@ -94,11 +93,12 @@ def reaction_graph(
 
 
 @overload
-def reactants(gra: StereoReactionGraph) -> StereoMolGraph: ...
+def reactants(gra: StereoReactionGraph, /) -> StereoMolGraph: ...
 @overload
-def reactants(gra: ReactionGraph) -> MolGraph: ...
+def reactants(gra: ReactionGraph, /) -> MolGraph: ...
 def reactants(
     gra: ReactionGraph | StereoReactionGraph,
+    /,
 ) -> MolGraph | StereoMolGraph:
     """The reactant side, as one (possibly disconnected) graph in the same atom order.
 
@@ -116,11 +116,12 @@ def reactants(
 
 
 @overload
-def products(gra: StereoReactionGraph) -> StereoMolGraph: ...
+def products(gra: StereoReactionGraph, /) -> StereoMolGraph: ...
 @overload
-def products(gra: ReactionGraph) -> MolGraph: ...
+def products(gra: ReactionGraph, /) -> MolGraph: ...
 def products(
     gra: ReactionGraph | StereoReactionGraph,
+    /,
 ) -> MolGraph | StereoMolGraph:
     """The product side, as one (possibly disconnected) graph in the same atom order.
 
@@ -137,15 +138,7 @@ def products(
     return _side(gra, "product")
 
 
-@overload
-def reverse[R: (ReactionGraph, StereoReactionGraph)](gra: R) -> R: ...
-@overload
-def reverse(
-    gra: ReactionGraph | StereoReactionGraph,
-) -> ReactionGraph | StereoReactionGraph: ...
-def reverse(
-    gra: ReactionGraph | StereoReactionGraph,
-) -> ReactionGraph | StereoReactionGraph:
+def reverse[R: ReactionGraph | StereoReactionGraph](gra: R, /) -> R:
     """The reverse reaction: breaking and forming swap, and so do the change slots.
 
     The TS slot of each change stays as it is.
@@ -167,14 +160,7 @@ def reverse(
     return type(gra)(**data)
 
 
-# The `AnyGraph` overload accepts a union, which the type variable rejects (P59).
-@overload
-def relabel[G: (MolGraph, StereoMolGraph, ReactionGraph, StereoReactionGraph)](
-    gra: G, atom_map: Sequence[int]
-) -> G: ...
-@overload
-def relabel(gra: AnyGraph, atom_map: Sequence[int]) -> AnyGraph: ...
-def relabel(gra: AnyGraph, atom_map: Sequence[int]) -> AnyGraph:
+def relabel[G: AnyGraph](gra: G, /, atom_map: Sequence[int]) -> G:
     """The graph with atom k of the result = atom `atom_map[k]` of `gra`.
 
     Same direction as AutoStorage's link `atom_map` (P22), whose `atom_map[k]` is the
@@ -224,11 +210,12 @@ def relabel(gra: AnyGraph, atom_map: Sequence[int]) -> AnyGraph:
 
 
 @overload
-def without_stereo(gra: StereoMolGraph) -> MolGraph: ...
+def without_stereo(gra: StereoMolGraph, /) -> MolGraph: ...
 @overload
-def without_stereo(gra: StereoReactionGraph) -> ReactionGraph: ...
+def without_stereo(gra: StereoReactionGraph, /) -> ReactionGraph: ...
 def without_stereo(
     gra: StereoMolGraph | StereoReactionGraph,
+    /,
 ) -> MolGraph | ReactionGraph:
     """The graph without its LS and changes, as a `MolGraph` or a `ReactionGraph`.
 
@@ -275,11 +262,11 @@ def _side(
     return StereoMolGraph(**data, **_stereo_fields(lss, reaction=False))
 
 
-def _relabel_slot(ls: _LS | None, new: Sequence[int]) -> _LS | None:
+def _relabel_slot(ls: Stereo | None, new: Sequence[int]) -> Stereo | None:
     return None if ls is None else _relabel_ls(ls, new)
 
 
-def _relabel_ls[S: _LS](ls: S, new: Sequence[int]) -> S:
+def _relabel_ls[S: Stereo](ls: S, new: Sequence[int]) -> S:
     """The LS with each atom i replaced by `new[i]` (None kept)."""
     data = ls.model_dump()
     data["atoms"] = tuple(None if i is None else new[i] for i in ls.atoms)
