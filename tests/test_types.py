@@ -128,6 +128,20 @@ def test_spin_is_inferred_only_when_one_total_is_possible() -> None:
         )
 
 
+def test_charge_is_the_sum_of_the_fragment_charges() -> None:
+    """Given fragments, an omitted charge is their sum (CH3+ + O2-)."""
+    g = pm.MolGraph(
+        **CH3_O2,
+        fragments=[_fragment([0, 1, 2, 3], charge=1), _fragment([4, 5], -1, spin=1)],
+    )
+    assert (g.charge, g.spin) == (0, 1)
+    cation = pm.MolGraph(
+        **CH3_O2,
+        fragments=[_fragment([0, 1, 2, 3], charge=1), _fragment([4, 5], spin=2)],
+    )
+    assert (cation.charge, cation.spin) == (1, 2)
+
+
 @pytest.mark.parametrize(
     ("fields", "match"),
     [

@@ -208,7 +208,8 @@ class MolGraph(_Graph):
     spins can couple to `spin`. A connected graph has one, with the totals, and may
     leave it out; a disconnected graph must give them. The spin defaults to the one
     total the fragment spins can couple to (raising if there are several), and for a
-    connected graph without `fragments` to the lowest the electron count allows:
+    connected graph without `fragments` to the lowest the electron count allows. With
+    `fragments`, the charge defaults to the sum of theirs:
 
     >>> MolGraph(symbols=["C", "H", "H", "H"], bonds=[(0, 1), (0, 2), (0, 3)]).spin
     1
@@ -481,12 +482,12 @@ def _nx(gra: AnyGraph) -> nx.Graph:
 
 
 def _fill_omitted_fragments_and_spin(gra: "MolGraph | StereoMolGraph") -> None:
-    """Fill in `fragments` and `spin` where they were omitted and only one fits.
+    """Fill in `fragments`, `charge` and `spin` where omitted and only one value fits.
 
     Without `fragments`, a connected graph gets one with the totals (a disconnected
-    graph keeps none, which `_check_fragments` reports). Without `spin` but with
-    `fragments`, the spin is the one total the fragment spins can couple to; if there
-    are several, this raises.
+    graph keeps none, which `_check_fragments` reports). With `fragments`, an omitted
+    `charge` is the sum of theirs, and an omitted `spin` the one total their spins can
+    couple to; if there are several, this raises.
 
     This sets fields while the model validates: a validator that runs before the
     fields would turn JSON arrays into lists, which `from_json`'s strict mode rejects.
@@ -500,7 +501,10 @@ def _fill_omitted_fragments_and_spin(gra: "MolGraph | StereoMolGraph") -> None:
             (atoms,) = components
             fragment = Fragment(atoms=atoms, charge=gra.charge, spin=gra.spin)
             object.__setattr__(gra, "fragments", (fragment,))
-    elif "spin" not in given:
+        return
+    if "charge" not in given:
+        object.__setattr__(gra, "charge", sum(f.charge for f in gra.fragments))
+    if "spin" not in given:
         spins = [f.spin for f in gra.fragments]
         totals = _coupled_spins(spins)
         if len(totals) > 1:

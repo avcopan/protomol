@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   constructor holds each fragment's atoms to one connected piece, the charges to sum to
   `charge`, and `spin` to a value the fragment spins can couple to. A connected graph may
   leave `fragments` out (one fragment with the totals); a disconnected one must give
-  them. `fragments` counts in `==`, `isomorphism`, `deduplicate` and the canonical form,
+  them, and may then leave `charge` out (the sum of the fragment charges). `fragments` counts in `==`, `isomorphism`, `deduplicate` and the canonical form,
   so singlet `[CH3].[CH3]` and `[CH3+].[CH3-]` are different species (ADR 0001,
   avcopan/protomol#19).
 
