@@ -14,6 +14,7 @@ stereomol will offer.
 | [Reaction coordinate](03-reaction.qmd) | What a saddle-point search and an IRC read from a TS graph |
 | [Flexibility and thermo](04-flexibility.qmd) | Conformer sampling, rotor, umbrella and ring scans, symmetry numbers, the kinetics network |
 | [Graph and geometry](05-geometry.qmd) | Seeding structures from a graph, and checking structures against it |
+| [Several molecules](06-fragments.qmd) | The charge and spin of each molecule in a graph, and of the whole (planned) |
 
 ## Live and planned examples
 
