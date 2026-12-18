@@ -11,10 +11,22 @@ def _abstraction() -> pm.ReactionGraph:
     """CH3-H + OH -> CH3 + H-OH, aligned by hand: C0, H1 (moving), H2-4, O5, H6."""
     symbols = ["C", "H", "H", "H", "H", "O", "H"]
     reactant = pm.MolGraph(
-        symbols=symbols, bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (5, 6)]
+        symbols=symbols,
+        bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (5, 6)],
+        spin=1,
+        fragments=[
+            pm.Fragment(atoms=(0, 1, 2, 3, 4), charge=0, spin=0),
+            pm.Fragment(atoms=(5, 6), charge=0, spin=1),
+        ],
     )
     product = pm.MolGraph(
-        symbols=symbols, bonds=[(1, 5), (0, 2), (0, 3), (0, 4), (5, 6)]
+        symbols=symbols,
+        bonds=[(1, 5), (0, 2), (0, 3), (0, 4), (5, 6)],
+        spin=1,
+        fragments=[
+            pm.Fragment(atoms=(0, 2, 3, 4), charge=0, spin=1),
+            pm.Fragment(atoms=(1, 5, 6), charge=0, spin=0),
+        ],
     )
     return pm.reaction_graph(reactant, product)
 
@@ -26,12 +38,20 @@ def _stereo_reaction() -> pm.StereoReactionGraph:
         symbols=symbols,
         bonds=[(0, 1), (0, 2), (0, 3), (0, 4)],
         charge=-1,
+        fragments=[
+            pm.Fragment(atoms=(0, 1, 2, 3, 4), charge=0, spin=0),
+            pm.Fragment(atoms=(5,), charge=-1, spin=0),
+        ],
         atom_stereo=[pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)],
     )
     product = pm.StereoMolGraph(
         symbols=symbols,
         bonds=[(0, 1), (0, 2), (0, 4), (0, 5)],
         charge=-1,
+        fragments=[
+            pm.Fragment(atoms=(0, 1, 2, 4, 5), charge=0, spin=0),
+            pm.Fragment(atoms=(3,), charge=-1, spin=0),
+        ],
         atom_stereo=[pm.Tetrahedral(atoms=(0, 1, 2, 5, 4), parity=-1)],
     )
     return pm.reaction_graph(reactant, product)
@@ -118,6 +138,17 @@ def test_relabel_moves_stereo() -> None:
     assert change.reactant == pm.Tetrahedral(atoms=(5, 4, 3, 2, 1), parity=1)
 
 
+def test_relabel_moves_fragments() -> None:
+    """Fragments follow their atoms and are re-sorted; the inverse map undoes it."""
+    gra = pm.from_smiles("[CH3+].[O-][O]")  # C0 O1 O2 H3 H4 H5
+    new = pm.relabel(gra, [1, 2, 0, 3, 4, 5])  # O O C H H H
+    assert new.fragments == (
+        pm.Fragment(atoms=(0, 1), charge=-1, spin=1),
+        pm.Fragment(atoms=(2, 3, 4, 5), charge=1, spin=0),
+    )
+    assert pm.relabel(new, [2, 0, 1, 3, 4, 5]) == gra
+
+
 @pytest.mark.parametrize("atom_map", [[0, 1], [0, 0, 1], [0, 1, 3]])
 def test_relabel_rejects_non_permutation(atom_map: list[int]) -> None:
     """An atom map that is not a permutation raises."""
@@ -147,8 +178,32 @@ def test_reaction_graph_rejects_misaligned() -> None:
     other = pm.MolGraph(symbols=["H", "O", "H"], bonds=[(0, 1), (1, 2)])
     with pytest.raises(ValueError, match="symbols"):
         pm.reaction_graph(water, other)
-    triplet = pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1)], spin=2)
+    triplet = pm.MolGraph(  # OH + H
+        symbols=["O", "H", "H"],
+        bonds=[(0, 1)],
+        spin=2,
+        fragments=[
+            pm.Fragment(atoms=(0, 1), charge=0, spin=1),
+            pm.Fragment(atoms=(2,), charge=0, spin=1),
+        ],
+    )
     with pytest.raises(ValueError, match="spin"):
         pm.reaction_graph(water, triplet)
     with pytest.raises(TypeError):
         pm.reaction_graph(water, pm.from_smiles("O"))  # ty: ignore[no-matching-overload]
+
+
+def test_sides_guess_neutral_fragments_while_reactions_have_none() -> None:
+    """Stopgap until protomol#22: singlet homolysis gives two radicals, not ions."""
+    (ts,) = pm.ts_graphs(pm.from_smiles("CC"), pm.from_smiles("[CH3].[CH3]", spin=0))
+    assert [(f.charge, f.spin) for f in pm.products(ts).fragments] == [(0, 1), (0, 1)]
+
+
+def test_sides_guess_charged_fragments_from_the_lewis_structure() -> None:
+    """Stopgap until protomol#22: a charged side can't be neutral pieces."""
+    rxn = pm.from_reaction_smiles(
+        "[Cl-:1].[C:2]([H:3])([H:4])([H:5])[Br:6]"
+        ">>[Cl:1][C:2]([H:3])([H:4])[H:5].[Br-:6]"
+    )
+    assert [f.charge for f in pm.reactants(rxn).fragments] == [-1, 0]
+    assert [f.charge for f in pm.products(rxn).fragments] == [0, -1]

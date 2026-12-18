@@ -141,6 +141,17 @@ def test_isomorphism_compares_charge_and_spin() -> None:
     assert pm.isomorphism(radical, quartet) is None
 
 
+def test_isomorphism_maps_fragments_onto_their_match() -> None:
+    """Swapped fragments match; radicals and ions with the same totals don't."""
+    radicals = pm.from_smiles("[CH3].[CH3]", spin=0)
+    ions = pm.from_smiles("[CH3+].[CH3-]")
+    swapped = pm.from_smiles("[CH3-].[CH3+]")
+    m = pm.isomorphism(ions, swapped)
+    assert m is not None
+    assert pm.relabel(ions, m) == swapped
+    assert pm.deduplicate([radicals, ions, swapped]) == [radicals, ions]
+
+
 def test_isomorphism_of_empty_graphs_is_empty() -> None:
     """Two empty graphs give `()`, which is not None."""
     empty = pm.MolGraph(symbols=[], bonds=[])

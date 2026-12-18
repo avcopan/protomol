@@ -55,9 +55,10 @@ def _sn2(**stereo: Any) -> pm.StereoReactionGraph:  # noqa: ANN401  any stereo f
 def test_fields_in_order() -> None:
     """The fields (constructor arguments, JSON fields) and their order (P34)."""
     shared = ["type", "symbols", "bonds", "charge", "spin"]
-    assert list(pm.MolGraph.model_fields) == shared
+    assert list(pm.MolGraph.model_fields) == [*shared, "fragments"]
     assert list(pm.StereoMolGraph.model_fields) == [
         *shared,
+        "fragments",
         "atom_stereo",
         "bond_stereo",
     ]
@@ -70,6 +71,143 @@ def test_fields_in_order() -> None:
         "bond_stereo",
         "stereo_changes",
     ]
+
+
+# Fragments
+
+MOL_TYPES = (pm.MolGraph, pm.StereoMolGraph)
+
+
+@pytest.mark.parametrize("cls", MOL_TYPES)
+def test_connected_graph_defaults_to_one_fragment_with_the_totals(
+    cls: type[pm.MolGraph | pm.StereoMolGraph],
+) -> None:
+    """A connected graph without `fragments` has one, with its charge and spin."""
+    oh = cls(symbols=["O", "H"], bonds=[(0, 1)], charge=-1)
+    assert oh.fragments == (pm.Fragment(atoms=(0, 1), charge=-1, spin=0),)
+    assert cls(symbols=[], bonds=[]).fragments == ()
+
+
+# CH3 + O2: C0 H1 H2 H3, O4 O5, written in the opposite order to check sorting
+CH3_O2: dict[str, Any] = {
+    "symbols": list("CHHHOO"),
+    "bonds": [(0, 1), (0, 2), (0, 3), (4, 5)],
+}
+
+
+def _fragment(atoms: list[int], charge: int = 0, spin: int = 0) -> pm.Fragment:
+    return pm.Fragment(atoms=atoms, charge=charge, spin=spin)
+
+
+def test_fragments_are_sorted_and_hold_the_totals() -> None:
+    """Fragments come back by lowest atom, each atom list sorted."""
+    g = pm.MolGraph(
+        **CH3_O2,
+        spin=1,
+        fragments=[_fragment([5, 4], spin=2), _fragment([3, 2, 1, 0], spin=1)],
+    )
+    assert g.fragments == (_fragment([0, 1, 2, 3], spin=1), _fragment([4, 5], spin=2))
+
+
+def test_spin_is_inferred_only_when_one_total_is_possible() -> None:
+    """O + H2 can only be a triplet; CH3 + CH3 can be 0 or 2, so it needs `spin`."""
+    o_h2 = pm.MolGraph(
+        symbols=["O", "H", "H"],
+        bonds=[(1, 2)],
+        fragments=[_fragment([0], spin=2), _fragment([1, 2])],
+    )
+    assert o_h2.spin == 2
+    with pytest.raises(ValidationError, match="couple to 0 or 2; give `spin`"):
+        pm.MolGraph(
+            symbols=list("CHHHCHHH"),
+            bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
+            fragments=[
+                _fragment([0, 1, 2, 3], spin=1),
+                _fragment([4, 5, 6, 7], spin=1),
+            ],
+        )
+
+
+def test_charge_is_the_sum_of_the_fragment_charges() -> None:
+    """Given fragments, an omitted charge is their sum (CH3+ + O2-)."""
+    g = pm.MolGraph(
+        **CH3_O2,
+        fragments=[_fragment([0, 1, 2, 3], charge=1), _fragment([4, 5], -1, spin=1)],
+    )
+    assert (g.charge, g.spin) == (0, 1)
+    cation = pm.MolGraph(
+        **CH3_O2,
+        fragments=[_fragment([0, 1, 2, 3], charge=1), _fragment([4, 5], spin=2)],
+    )
+    assert (cation.charge, cation.spin) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    ("fields", "match"),
+    [
+        ({}, "2 fragments.*give `fragments`"),
+        ({"spin": 1}, "2 fragments.*give `fragments`"),
+        (  # O4 and O5 in different fragments
+            {"fragments": [_fragment([0, 1, 2, 3, 4], spin=1), _fragment([5], spin=0)]},
+            "must be the connected pieces",
+        ),
+        ({"fragments": [_fragment([0, 1, 2, 3], spin=1)]}, "connected pieces"),
+        (  # O2 with an odd spin
+            {
+                "spin": 1,
+                "fragments": [
+                    _fragment([0, 1, 2, 3], spin=1),
+                    _fragment([4, 5], spin=1),
+                ],
+            },
+            "spin 1 has the wrong parity",
+        ),
+        (
+            {
+                "charge": 1,
+                "spin": 2,
+                "fragments": [
+                    _fragment([0, 1, 2, 3], spin=1),
+                    _fragment([4, 5], spin=2),
+                ],
+            },
+            "don't sum to the charge 1",
+        ),
+        (
+            {
+                "spin": 5,
+                "fragments": [
+                    _fragment([0, 1, 2, 3], spin=1),
+                    _fragment([4, 5], spin=2),
+                ],
+            },
+            "couple to 1 or 3, not 5",
+        ),
+        (
+            {"fragments": [_fragment([0, 1, 2, 3], spin=1), _fragment([4, 5, 6])]},
+            "outside 0 to 5",
+        ),
+    ],
+)
+def test_bad_fragments_raise(fields: dict[str, Any], match: str) -> None:
+    """Fragments must be the connected pieces, with the totals' charge and spin."""
+    with pytest.raises(ValidationError, match=match):
+        pm.StereoMolGraph(**CH3_O2, **fields)
+
+
+@pytest.mark.parametrize(
+    ("fragment", "match"),
+    [
+        ({"atoms": [], "charge": 0, "spin": 0}, "no atoms"),
+        ({"atoms": [0, 0], "charge": 0, "spin": 0}, "list an atom twice"),
+        ({"atoms": [0], "charge": 0, "spin": -1}, "greater than or equal to 0"),
+        ({"atoms": [0]}, "Field required"),
+    ],
+)
+def test_bad_fragment_raises(fragment: dict[str, Any], match: str) -> None:
+    """A fragment has atoms, each once, and gives its charge and spin."""
+    with pytest.raises(ValidationError, match=match):
+        pm.Fragment(**fragment)
 
 
 @pytest.mark.parametrize("cls", TYPES)
@@ -235,7 +373,17 @@ def test_breaking_and_forming_are_subsets_of_bonds() -> None:
     ("graph", "ls"),
     [
         pytest.param(
-            {**CHIRAL, "bonds": CHIRAL["bonds"][:-1]}, TET, id="Tetrahedral-unbonded"
+            {
+                **CHIRAL,
+                "bonds": CHIRAL["bonds"][:-1],
+                "spin": 0,
+                "fragments": [
+                    pm.Fragment(atoms=(0, 1, 2, 3), charge=0, spin=1),
+                    pm.Fragment(atoms=(4,), charge=0, spin=1),
+                ],
+            },
+            TET,
+            id="Tetrahedral-unbonded",
         ),
         pytest.param(
             CHIRAL, pm.Tetrahedral(atoms=(0, 1, 2, 3, None), parity=1), id="Tetrahedral"
@@ -456,3 +604,9 @@ def test_is_determined() -> None:
     assert pm.is_determined(_sn2(stereo_changes=[pm.StereoChange(reactant=TET, ts=ts)]))
     product = pm.Tetrahedral(atoms=(0, 1, 2, 4, 5))
     assert not pm.is_determined(_sn2(stereo_changes=[pm.StereoChange(product=product)]))
+
+
+def test_repr_leaves_out_one_fragment() -> None:
+    """The repr has `fragments` only when there are several, like the JSON."""
+    assert "fragments" not in repr(pm.from_smiles("[CH3]"))
+    assert "fragments" in repr(pm.from_smiles("[CH3].[CH3]", spin=0))

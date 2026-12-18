@@ -36,6 +36,24 @@ def test_explicit_charge_and_spin() -> None:
     assert pm.from_smiles("[NH4+]", charge=1).charge == 1
 
 
+def test_fragments_as_drawn() -> None:
+    """Each fragment has its formal charges and its radical electrons as its spin."""
+    g = pm.from_smiles("[CH3].[O][O]", spin=1)
+    assert g.fragments == (
+        pm.Fragment(atoms=(0, 3, 4, 5), charge=0, spin=1),
+        pm.Fragment(atoms=(1, 2), charge=0, spin=2),
+    )
+    ions = pm.from_smiles("[CH3+].[CH3-]")
+    assert [(f.charge, f.spin) for f in ions.fragments] == [(1, 0), (-1, 0)]
+    assert (ions.charge, ions.spin) == (0, 0)
+
+
+def test_one_fragment_takes_the_given_spin() -> None:
+    """A connected SMILES's one fragment has the spin given (singlet CH2)."""
+    (fragment,) = pm.from_smiles("[CH2]", spin=0).fragments
+    assert fragment.spin == 0
+
+
 @pytest.mark.parametrize(
     ("smiles", "kwargs", "match"),
     [

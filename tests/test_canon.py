@@ -37,6 +37,9 @@ HARD_CASES: dict[str, Graph] = {
     "trans_cyclohexanediol": pm.from_smiles("O[C@H]1CCCC[C@@H]1O"),
     "but2ene_rotation_ts": _but2ene_rotation_ts(1),
     "disconnected": pm.from_smiles("CC.[OH]"),
+    # Two fragments that differ only in charge: the numbering can't tell them apart
+    "ion_pair": pm.from_smiles("[CH3+].[CH3-]"),
+    "ion_pair_with_stereo": pm.from_smiles("F[C@H](Cl)[CH2+].F[C@@H](Cl)[CH2-]"),
     "species_no_stereo": pm.without_stereo(pm.examples.species()),
     "abstraction_ts_no_stereo": pm.without_stereo(pm.examples.abstraction_ts()),
 }
@@ -141,6 +144,13 @@ def test_equal_smiles_spellings_give_equal_json() -> None:
 def test_stereoisomers_differ(first: Graph, second: Graph) -> None:
     """Distinct graphs differ: stereoisomers, mirror-image TSs, a reaction's reverse."""
     assert pm.canonical_json(first) != pm.canonical_json(second)
+
+
+def test_fragment_order_does_not_count_in_the_canonical_json() -> None:
+    """CH3+ + CH3- is one species whichever fragment comes first."""
+    ions = pm.from_smiles("[CH3+].[CH3-]")
+    swapped = pm.from_smiles("[CH3-].[CH3+]")
+    assert pm.canonical_json(swapped) == pm.canonical_json(ions)
 
 
 def test_charge_and_spin_are_kept() -> None:

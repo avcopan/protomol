@@ -1,9 +1,11 @@
 """A deterministic JSON form of every type (P17, P31).
 
 `to_json` is pydantic's compact `model_dump_json`: the fields in field order, `type`
-first. The validators have sorted the bonds, LS and changes, so the bytes don't depend
-on the order of the input; every field of an LS or a change is written (null and []
-included). `from_json` validates with a `TypeAdapter` of the discriminated union
+first, except a fragments field that holds one fragment (ADR 0001): a connected graph's
+totals say it all, so its JSON is as it was before fragments. `from_json` reads it
+either way. The validators have sorted the bonds, LS and changes, so the bytes don't
+depend on the order of the input; every field of an LS or a change is written (null
+and [] included). `from_json` validates with a `TypeAdapter` of the discriminated union
 `AnyGraph` in strict mode, so `type` picks the class, which rejects unknown fields and
 the fields of another type, and a string or float is not an int.
 """
@@ -17,6 +19,8 @@ _ANY_GRAPH: TypeAdapter[AnyGraph] = TypeAdapter(AnyGraph)
 
 def to_json(gra: AnyGraph, /) -> str:
     """The graph as compact JSON: its fields in field order, `type` first.
+
+    A fragments field that holds one fragment is left out.
 
     >>> from protomol import MolGraph
     >>> to_json(MolGraph(symbols=["H", "H"], bonds=[(1, 0)]))

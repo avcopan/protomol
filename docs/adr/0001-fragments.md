@@ -12,6 +12,13 @@ the total spin to a value their spins can couple to. The fields are always prese
 connected graph has one fragment) and count in `==`, `isomorphism`, the canonical form and
 the JSON. Decided by the maintainer on 2026-12-17 (protomol#11).
 
+**A single fragment is left out of the JSON and the repr.** Any fragments field that holds
+one Fragment (`fragments`, and `reactant_fragments` or `product_fragments` alike) is
+omitted: the totals say all it does, so a connected graph's JSON and repr stay as they were
+before fragments. In memory the field stays uniform (always present). `from_json` reads a
+single fragment written out too, and writes it back without. Decided by the maintainer on
+2026-12-17 (PR protomol#26); this needs pydantic 2.12 (`Field(exclude_if=...)`).
+
 The atom lists are redundant with the bonds, like the total charge with the fragment
 charges. They are stored on purpose: a reader sees which atoms carry which charge and spin
 without solving for connected components, and since the graphs are frozen and validated
@@ -48,4 +55,6 @@ a reaction, reachable from both sides), and otherwise raises.
   as `C=[OH+].[CH3-]`). Any replacement of the Lewis solver keeps this.
 - `ts_graphs` carries the product fragments through its atom map, and matching respects
   fragment values, so A⁺ + B⁻ and A⁻ + B⁺ are different channels.
-- Every canonical JSON changes, so stored identity values change with the release.
+- Only a disconnected graph's canonical JSON changes, so only its stored identity values
+  change with the release; JSON of a disconnected graph from before fragments no longer
+  reads.

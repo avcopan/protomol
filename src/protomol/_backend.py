@@ -10,12 +10,19 @@ map 1:1 by name. A change's slots map to stereomolgraph's `Change`: `reactant` t
 stereomolgraph can't hold a chain LS (a cumulated chain), so `to_smg` drops one with a
 warning. Where protomol fills the gap (P92), `chain_items` holds what was dropped:
 `vf2pp` keeps only the maps that carry it onto the other graph's.
+
+stereomolgraph has no fragments either. `matchable` folds each atom's fragment charge
+and spin into its colour, so `vf2pp` matches atoms only between fragments of equal
+values; `canon_numbering` and `automorphisms` don't see them, and `canonical_form`
+breaks the tie (ADR 0001).
 """
 
 import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+import numpy as np
 
 from ._reaction import _relabel_ls, _relabel_slot
 from ._stereo import (
@@ -30,10 +37,12 @@ from ._stereo import (
 )
 from ._types import (
     AnyGraph,
+    Fragment,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
+    _fragment_values,
 )
 from ._vendor.stereomolgraph import stereodescriptors as smg_ls
 from ._vendor.stereomolgraph.algorithms.canon import canon_atom_num
@@ -101,12 +110,14 @@ def from_smg(
     smg: Any,  # noqa: ANN401  (stereomolgraph is untyped here)
     *,
     charge: int,
-    spin: int,
+    spin: int | None,
+    fragments: Sequence[Fragment],
 ) -> StereoMolGraph:
     """The protomol graph of a stereomolgraph species graph, whose atoms are 0 to n - 1.
 
     Only species come back from the back end: protomol builds its reaction graphs
-    itself (`reaction_graph`), and hands them to the back end only for results.
+    itself (`reaction_graph`), and hands them to the back end only for results. A
+    `spin` of None is inferred from the fragments, if they allow only one.
 
     Raises:
         ValueError: If the atoms are not 0 to n - 1 or an LS is of a kind protomol
@@ -123,8 +134,10 @@ def from_smg(
         "atom_stereo": [_from_smg_ls(ls) for ls in smg.atom_stereo.values()],
         "bond_stereo": [_from_smg_ls(ls) for ls in smg.bond_stereo.values()],
         "charge": charge,
-        "spin": spin,
+        "fragments": fragments,
     }
+    if spin is not None:
+        data["spin"] = spin
     return StereoMolGraph(**data)
 
 
@@ -167,8 +180,11 @@ class Matchable:
         return int(numpy_int_multiset_hash(self.colors))
 
 
-def matchable(gra: AnyGraph, /) -> Matchable:
-    """`gra` prepared for `vf2pp`, with the labels the back-end's `__eq__` uses."""
+def matchable(gra: AnyGraph, /, *, label_fragments: bool = True) -> Matchable:
+    """`gra` prepared for `vf2pp`, with the labels the back-end's `__eq__` uses.
+
+    With `label_fragments`, each atom's label also holds its fragment's charge and spin.
+    """
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     stereo = isinstance(gra, StereoMolGraph | StereoReactionGraph)
     with warnings.catch_warnings():
@@ -184,7 +200,10 @@ def matchable(gra: AnyGraph, /) -> Matchable:
             (True, True): color_refine_scrg,
         }[reaction, stereo]
         labels = ("atom_type", "reaction") if reaction else ("atom_type",)
-        colors = refine(smg, atom_labels=label_hash(smg, atom_labels=labels))
+        atom_labels = label_hash(smg, atom_labels=labels)
+        if label_fragments and isinstance(gra, MolGraph | StereoMolGraph):
+            atom_labels = _with_fragment_values(atom_labels, gra)
+        colors = refine(smg, atom_labels=atom_labels)
     return Matchable(
         smg=smg,
         colors=colors,
@@ -217,17 +236,27 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
 
 
 def automorphisms(gra: AnyGraph, /) -> Iterator[tuple[int, ...]]:
-    """The automorphisms of `gra` without its chain LS, as atom maps (`relabel`'s).
+    """The automorphisms of `gra` without its chain LS and fragment values (atom maps).
 
     The back-end's VF2++ of the graph onto itself, comparing what `vf2pp` compares
-    except the chain LS, so `relabel(gra, m)` differs from `gra` at most in its chain
-    items.
+    except the chain LS and the fragments' charges and spins, so `relabel(gra, m)`
+    differs from `gra` at most in its chain items and fragments. The maps are
+    `relabel`'s.
     """
-    match = matchable(gra)
+    match = matchable(gra, label_fragments=False)
     if not len(match.colors):
         yield ()
         return
     yield from _maps(match, match)
+
+
+def _with_fragment_values(labels: Any, gra: MolGraph | StereoMolGraph) -> Any:  # noqa: ANN401  (numpy)
+    """Each atom's label combined with its fragment's charge and spin."""
+    values = _fragment_values(gra)
+    combined = [
+        hash((int(label), *value)) for label, value in zip(labels, values, strict=True)
+    ]
+    return np.array(combined, dtype=np.int64)
 
 
 def _maps(first: Matchable, second: Matchable) -> Iterator[tuple[int, ...]]:

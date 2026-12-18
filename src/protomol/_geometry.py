@@ -20,7 +20,7 @@ from autogeom.exc import GeometryConversionError
 from rdkit import Chem
 from rdkit.Chem import rdDistGeom
 
-from ._lewis import _lewis
+from ._lewis import _lewis, _stopgap_fragments
 from ._smiles import _from_rdkit_mol
 from ._stereo import (
     AtropBond,
@@ -79,6 +79,11 @@ def from_geometry(geo: Geometry) -> StereoMolGraph:
     coordinates don't decide it (a flat centre, a double bond twisted by about 90°)
     stays undetermined.
 
+    Until `from_geometry` takes `fragments` (protomol#21), a geometry of several
+    molecules gets guessed ones: neutral pieces with their lowest spins if those give
+    the totals (so a doublet CH3···O2 gets singlet O2), else as the Lewis structure of
+    the whole has them.
+
     >>> import autogeom
     >>> geo = autogeom.Geometry(
     ...     symbols=["O", "H", "H"],
@@ -97,7 +102,9 @@ def from_geometry(geo: Geometry) -> StereoMolGraph:
         mol = rd.from_connectivity(geo.symbols, bonds, charge=geo.charge, spin=geo.spin)
     except GeometryConversionError as err:
         raise GraphError(str(err)) from err
-    gra = _from_rdkit_mol(mol, charge=geo.charge, spin=geo.spin)
+    # Stopgap until from_geometry takes fragments (protomol#21)
+    fragments = _stopgap_fragments(geo.symbols, bonds, charge=geo.charge, spin=geo.spin)
+    gra = _from_rdkit_mol(mol, charge=geo.charge, spin=geo.spin, fragments=fragments)
     return _with_parities_from(gra, np.asarray(geo.coordinates, dtype=np.float64))
 
 

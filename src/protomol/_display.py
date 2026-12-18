@@ -37,7 +37,7 @@ from ._geometry import (
     _planar_bond_from_coords,
     _tetrahedral_from_coords,
 )
-from ._lewis import _lewis
+from ._lewis import _lewis_from_fields
 from ._smiles import _has_twin_terminal_groups
 from ._stereo import AtropBond, PlanarBond, Stereo, Tetrahedral
 from ._types import (
@@ -166,9 +166,8 @@ def _reactant_lewis(gra: AnyGraph, forming: set[AtomPair]) -> Chem.Mol:
     If none fits (a reaction graph with the products' spin), single bonds, no charges.
     """
     bonds = [bond for bond in gra.bonds if bond not in forming]
-    side = MolGraph(symbols=gra.symbols, bonds=bonds, charge=gra.charge, spin=gra.spin)
     try:
-        return _lewis(side)
+        return _lewis_from_fields(gra.symbols, bonds, charge=gra.charge, spin=gra.spin)
     except GraphError:
         mol = Chem.RWMol()
         for symbol in gra.symbols:

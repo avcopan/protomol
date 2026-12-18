@@ -2,7 +2,8 @@
 
 Atom i of a graph is atom i of its geometry (P4). The types are separate classes, not
 subclasses of one another (P20); a private base holds their shared fields (`type`,
-`symbols`, `bonds`, `charge`, `spin`, in that order, before each type's own fields),
+`symbols`, `bonds`, `charge`, `spin`, in that order, before each type's own fields, of
+which the molecule graphs' `fragments` comes first: ADR 0001),
 configuration and checks. The fields are the constructor's keyword arguments and the
 JSON's fields, in one order. `type` is the class name, so `AnyGraph` is a discriminated
 union that a field of another pydantic model can use (P31). Validation is pydantic's
@@ -28,7 +29,7 @@ networkx is private: `_nx(gra)` is a cached, frozen networkx graph for the algor
 
 import functools
 import itertools
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import Annotated, Any, Literal, Self, overload
 
 import networkx as nx
@@ -89,6 +90,21 @@ def _lowest_spin(data: dict[str, Any]) -> int:
 # Per-field checks (checks that span fields are in `_Graph._check_graph`)
 
 
+def _check_fragment_atoms(atoms: tuple[int, ...]) -> tuple[int, ...]:
+    if not atoms:
+        msg = "A fragment has no atoms"
+        raise ValueError(msg)
+    if len(set(atoms)) != len(atoms):
+        msg = f"The fragment atoms {atoms} list an atom twice"
+        raise ValueError(msg)
+    return tuple(sorted(atoms))
+
+
+def _sorted_fragments(fragments: tuple["Fragment", ...]) -> tuple["Fragment", ...]:
+    """The fragments in the order of their lowest atoms."""
+    return tuple(sorted(fragments, key=lambda fragment: fragment.atoms))
+
+
 def _check_symbols(symbols: tuple[str, ...]) -> tuple[str, ...]:
     unknown = sorted(set(symbols) - _ATOMIC_NUMBER.keys())
     if unknown:
@@ -119,6 +135,29 @@ def _sorted_changes(changes: tuple[StereoChange, ...]) -> tuple[StereoChange, ..
     return _sorted_by_site(changes, "changes")
 
 
+class Fragment(BaseModel):
+    """One connected piece of a molecule graph, with its own charge and spin (2S).
+
+    `atoms` are the piece's atoms in the graph, sorted. A graph's fragments are its
+    connected pieces in the order of their lowest atoms; their charges sum to its
+    charge, and their spins can couple to its spin.
+
+    >>> Fragment(atoms=[3, 0, 1, 2], charge=0, spin=1)
+    Fragment(atoms=(0, 1, 2, 3), charge=0, spin=1)
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    atoms: Annotated[tuple[NonNegativeInt, ...], AfterValidator(_check_fragment_atoms)]
+    charge: int
+    spin: NonNegativeInt
+
+
+def _is_one_fragment(fragments: tuple[Fragment, ...]) -> bool:
+    """Whether a fragments field is left out of the JSON and the repr (ADR 0001)."""
+    return len(fragments) == 1
+
+
 class _Graph(BaseModel):
     """The fields, configuration and checks that the four types share (not a type).
 
@@ -141,7 +180,9 @@ class _Graph(BaseModel):
         if outside:
             msg = f"Bonds {outside} have atoms outside 0 to {n - 1}"
             raise ValueError(msg)
-        electrons = sum(_ATOMIC_NUMBER[symbol] for symbol in self.symbols) - self.charge
+        if isinstance(self, MolGraph | StereoMolGraph):
+            _fill_omitted_fragments_and_spin(self)
+        electrons = _electrons(self.symbols, range(n)) - self.charge
         if (electrons - self.spin) % 2:
             msg = f"Spin {self.spin} has the wrong parity for {electrons} electrons"
             raise ValueError(msg)
@@ -149,7 +190,15 @@ class _Graph(BaseModel):
             _check_changing_bonds(self)
         if isinstance(self, StereoMolGraph | StereoReactionGraph):
             _check_stereo(self)
+        if isinstance(self, MolGraph | StereoMolGraph):
+            _check_fragments(self)
         return self
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """The repr's fields, without a fragments field that holds one (as the JSON)."""
+        for name, value in super().__repr_args__():
+            if not (name and name.endswith("fragments") and _is_one_fragment(value)):
+                yield name, value
 
     def _repr_svg_(self) -> str:
         """The drawing Jupyter shows for the graph (see `protomol.display`)."""
@@ -164,20 +213,33 @@ class MolGraph(_Graph):
     >>> MolGraph(symbols=["O", "H", "H"], bonds=[(1, 0), (0, 2)])
     MolGraph(symbols=('O', 'H', 'H'), bonds=((0, 1), (0, 2)), charge=0, spin=0)
 
-    The spin (unpaired electrons, 2S) defaults to the lowest the electron count allows:
+    The spin is 2S (the multiplicity minus one). `fragments` holds the connected pieces,
+    each with its charge and spin (see `Fragment`); the charges sum to `charge`, and the
+    spins can couple to `spin`. A connected graph has one, with the totals, and may
+    leave it out (the repr and the JSON leave it out too); a disconnected graph must
+    give them. The spin defaults to the one total the fragment spins can couple to
+    (raising if there are several), and for a connected graph without `fragments` to
+    the lowest the electron count allows. With `fragments`, the charge defaults to the
+    sum of theirs:
 
     >>> MolGraph(symbols=["C", "H", "H", "H"], bonds=[(0, 1), (0, 2), (0, 3)]).spin
     1
     """
 
     type: Literal["MolGraph"] = Field(default="MolGraph", repr=False)
+    fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
 
 
 class StereoMolGraph(_Graph):
     """A molecular graph with local stereodescriptors (LS).
 
-    `atom_stereo` holds the atom LS (sorted by centre) and `bond_stereo` the bond LS
-    (sorted by end pair). Each LS lists exactly the neighbours of its atoms (P30).
+    `fragments` and the spin are as for `MolGraph`. `atom_stereo` holds the atom LS
+    (sorted by centre) and `bond_stereo` the bond LS (sorted by end pair). Each LS
+    lists exactly the neighbours of its atoms (P30).
 
     >>> from protomol import Tetrahedral
     >>> g = StereoMolGraph(
@@ -190,6 +252,11 @@ class StereoMolGraph(_Graph):
     """
 
     type: Literal["StereoMolGraph"] = Field(default="StereoMolGraph", repr=False)
+    fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
     atom_stereo: Annotated[tuple[AtomStereo, ...], AfterValidator(_sorted_ls)] = ()
     bond_stereo: Annotated[tuple[BondStereo, ...], AfterValidator(_sorted_ls)] = ()
 
@@ -431,6 +498,125 @@ def _nx(gra: AnyGraph) -> nx.Graph:
 
 
 # Validation
+
+
+def _fill_omitted_fragments_and_spin(gra: "MolGraph | StereoMolGraph") -> None:
+    """Fill in `fragments`, `charge` and `spin` where omitted and only one value fits.
+
+    Without `fragments`, a connected graph gets one with the totals (a disconnected
+    graph keeps none, which `_check_fragments` reports). With `fragments`, an omitted
+    `charge` is the sum of theirs, and an omitted `spin` the one total their spins can
+    couple to; if there are several, this raises.
+
+    This sets fields while the model validates: a validator that runs before the
+    fields would turn JSON arrays into lists, which `from_json`'s strict mode rejects.
+    The values set are then checked like given ones; `model_fields_set` still lists
+    only the fields given.
+    """
+    given = gra.model_fields_set
+    if "fragments" not in given:
+        components = _components(len(gra.symbols), gra.bonds)
+        if len(components) == 1:
+            (atoms,) = components
+            fragment = Fragment(atoms=atoms, charge=gra.charge, spin=gra.spin)
+            object.__setattr__(gra, "fragments", (fragment,))
+        return
+    if "charge" not in given:
+        object.__setattr__(gra, "charge", sum(f.charge for f in gra.fragments))
+    if "spin" not in given:
+        spins = [f.spin for f in gra.fragments]
+        totals = _coupled_spins(spins)
+        if len(totals) > 1:
+            msg = f"{_spins_couple(spins)}; give `spin`"
+            raise ValueError(msg)
+        object.__setattr__(gra, "spin", totals[0])
+
+
+def _electrons(symbols: Sequence[str], atoms: Iterable[int]) -> int:
+    """The electrons of these atoms, neutral."""
+    return sum(_ATOMIC_NUMBER[symbols[i]] for i in atoms)
+
+
+def _fragment_values(gra: AnyGraph) -> list[tuple[int, int]]:
+    """Each atom's fragment charge and spin ((0, 0) on a reaction graph, for now)."""
+    values = [(0, 0)] * len(gra.symbols)
+    if isinstance(gra, MolGraph | StereoMolGraph):
+        for fragment in gra.fragments:
+            for i in fragment.atoms:
+                values[i] = (fragment.charge, fragment.spin)
+    return values
+
+
+def _components(n: int, bonds: Iterable[AtomPair]) -> list[tuple[int, ...]]:
+    """The connected pieces of atoms 0 to n - 1, sorted, by lowest atom.
+
+    Bonds to atoms outside 0 to n - 1 are ignored (`_check_graph` reports them).
+    """
+    adjacency = _adjacency(n, ((i, j) for i, j in bonds if 0 <= i < n and 0 <= j < n))
+    seen: set[int] = set()
+    components: list[tuple[int, ...]] = []
+    for start in range(n):
+        if start in seen:
+            continue
+        piece, stack = {start}, [start]
+        while stack:
+            for j in adjacency[stack.pop()] - piece:
+                piece.add(j)
+                stack.append(j)
+        seen |= piece
+        components.append(tuple(sorted(piece)))
+    return components
+
+
+def _coupled_spins(spins: Collection[int]) -> range:
+    """The total spins (2S) that fragment spins can couple to."""
+    total = sum(spins)
+    lowest = max(0, 2 * max(spins, default=0) - total)
+    return range(lowest, total + 1, 2)
+
+
+def _spins_couple(spins: Collection[int]) -> str:
+    """'Fragment spins 1 and 1 couple to 0 or 2', for an error message."""
+    *rest, last = [str(spin) for spin in spins] or ["(none)"]
+    listed = f"{', '.join(rest)} and {last}" if rest else last
+    *lower, top = [str(total) for total in _coupled_spins(spins)]
+    totals = f"{', '.join(lower)} or {top}" if lower else top
+    return f"Fragment spins {listed} couple to {totals}"
+
+
+def _check_fragments(gra: "MolGraph | StereoMolGraph") -> None:
+    """The fragments are the connected pieces, with the totals' charge and spin."""
+    n = len(gra.symbols)
+    outside = sorted({i for f in gra.fragments for i in f.atoms if i >= n})
+    if outside:
+        msg = f"Fragment atoms {outside} are outside 0 to {n - 1}"
+        raise ValueError(msg)
+    listed = [f.atoms for f in gra.fragments]
+    components = _components(n, gra.bonds)
+    if not listed and len(components) > 1:
+        msg = (
+            f"The graph has {len(components)} fragments, {components}; give `fragments`"
+        )
+        raise ValueError(msg)
+    if listed != components:
+        msg = f"The fragments' atoms {listed} must be the connected pieces {components}"
+        raise ValueError(msg)
+    for fragment in gra.fragments:
+        electrons = _electrons(gra.symbols, fragment.atoms) - fragment.charge
+        if (electrons - fragment.spin) % 2:
+            msg = (
+                f"Fragment {fragment.atoms}: spin {fragment.spin} has the wrong parity "
+                f"for {electrons} electrons"
+            )
+            raise ValueError(msg)
+    charges = [f.charge for f in gra.fragments]
+    if sum(charges) != gra.charge:
+        msg = f"Fragment charges {charges} don't sum to the charge {gra.charge}"
+        raise ValueError(msg)
+    spins = [f.spin for f in gra.fragments]
+    if gra.spin not in _coupled_spins(spins):
+        msg = f"{_spins_couple(spins)}, not {gra.spin}"
+        raise ValueError(msg)
 
 
 def _check_changing_bonds(gra: ReactionGraph | StereoReactionGraph) -> None:

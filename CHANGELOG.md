@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `AtomPair` (`tuple[int, int]`), the public name for the atom pairs in signatures,
   fields and results, which used private aliases (avcopan/protomol#16).
+- `Fragment(atoms, charge, spin)` and a `fragments` field on `MolGraph` and
+  `StereoMolGraph`, after `spin`: one record per connected piece, by lowest atom. The
+  constructor holds each fragment's atoms to one connected piece, the charges to sum to
+  `charge`, and `spin` to a value the fragment spins can couple to. A connected graph may
+  leave `fragments` out (one fragment with the totals); a disconnected one must give
+  them, and may then leave `charge` out (the sum of the fragment charges). `fragments` counts in `==`, `isomorphism`, `deduplicate` and the canonical form,
+  so singlet `[CH3].[CH3]` and `[CH3+].[CH3-]` are different species (ADR 0001,
+  avcopan/protomol#19).
 
 ### Changed
 
@@ -26,6 +34,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - No private names in public signatures or fields: an LS is `Stereo`, a site is
   `int | AtomPair`, and each graph field shows its `Annotated` type
   (avcopan/protomol#16).
+- A disconnected graph's JSON, canonical JSON included, has `fragments`, so its stored
+  identity values change; JSON of a disconnected graph without `fragments` no longer
+  reads. The JSON and the repr leave out a single fragment, so a connected graph's are
+  as in 0.0.7, and `from_json` also reads one written out (avcopan/protomol#19).
+- pydantic's lower bound is 2.12 (was 2.11.2), for `Field(exclude_if=...)`
+  (avcopan/protomol#19).
+- `from_smiles` reads each fragment as drawn (formal charges, radical electrons as its
+  spin) and infers `spin` only when the fragment spins can couple to one total:
+  `[CH3].[CH3]` without `spin` now raises. A disconnected graph built without
+  `fragments` raises (avcopan/protomol#19).
+- Until protomol#21 and #22, `reactants`, `products` and `from_geometry` guess a
+  disconnected graph's fragments: neutral pieces with their lowest spins if those give
+  the totals, else as a Lewis structure of the whole has them (avcopan/protomol#19).
+- `spin` is documented as 2S, the multiplicity minus one, not the number of unpaired
+  electrons (avcopan/protomol#19).
 
 ## [0.0.7] - 2026-12-16
 

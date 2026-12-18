@@ -125,7 +125,15 @@ def _h_pair_at(ratio: float) -> ag.Geometry:
             {"missing_bonds": ((0, 1),), "fragments": ETHANE_SPLIT},
         ),
         (
-            pm.MolGraph(symbols=["H", "H"], bonds=[], spin=2),
+            pm.MolGraph(
+                symbols=["H", "H"],
+                bonds=[],
+                spin=2,
+                fragments=[
+                    pm.Fragment(atoms=(0,), charge=0, spin=1),
+                    pm.Fragment(atoms=(1,), charge=0, spin=1),
+                ],
+            ),
             _h_pair_at(1.25),
             0.1,
             {"borderline_extra_bonds": ((0, 1),)},

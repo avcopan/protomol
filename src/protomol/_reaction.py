@@ -7,9 +7,11 @@ normalized and validated.
 from collections.abc import Sequence
 from typing import Any, overload
 
+from ._lewis import _stopgap_fragments
 from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange
 from ._types import (
     AnyGraph,
+    Fragment,
     GraphError,
     MolGraph,
     ReactionGraph,
@@ -40,8 +42,8 @@ def reaction_graph(
     `StereoChange(reactant=, product=, ts=)` in `stereo_changes`, with its `ts` slot
     empty: the TS-slot rules are the scheme's (P84), so `low_t` sets them.
 
-    >>> r = MolGraph(symbols=["H", "H", "H"], bonds=[(0, 1)])
-    >>> p = MolGraph(symbols=["H", "H", "H"], bonds=[(1, 2)])
+    >>> from protomol import from_smiles
+    >>> r, p = from_smiles("[H][H].[H]"), from_smiles("[H].[H][H]")
     >>> g = reaction_graph(r, p)
     >>> g.bonds, g.breaking, g.forming
     (((0, 1), (1, 2)), ((0, 1),), ((1, 2),))
@@ -105,6 +107,10 @@ def reactants(
     Its bonds are `bonds` without `forming`, and its LS are the unchanged LS and the
     `reactant` slot of each change.
 
+    Until reaction graphs have fragments (protomol#22), a disconnected side's are
+    guessed: neutral pieces with their lowest spins if those give the totals, else
+    as a Lewis structure of the whole side has them.
+
     >>> g = ReactionGraph(
     ...     symbols=["H", "H", "H"], bonds=[(0, 1), (1, 2)], breaking=[(0, 1)],
     ...     forming=[(1, 2)],
@@ -127,6 +133,10 @@ def products(
 
     Its bonds are `bonds` without `breaking`, and its LS are the unchanged LS and the
     `product` slot of each change.
+
+    Until reaction graphs have fragments (protomol#22), a disconnected side's are
+    guessed: neutral pieces with their lowest spins if those give the totals, else
+    as a Lewis structure of the whole side has them.
 
     >>> g = ReactionGraph(
     ...     symbols=["H", "H", "H"], bonds=[(0, 1), (1, 2)], breaking=[(0, 1)],
@@ -194,6 +204,11 @@ def relabel[G: AnyGraph](gra: G, /, atom_map: Sequence[int]) -> G:
     if isinstance(gra, ReactionGraph | StereoReactionGraph):
         data["breaking"] = pairs(gra.breaking)
         data["forming"] = pairs(gra.forming)
+    if isinstance(gra, MolGraph | StereoMolGraph):
+        data["fragments"] = [
+            Fragment(atoms=[new[i] for i in f.atoms], charge=f.charge, spin=f.spin)
+            for f in gra.fragments
+        ]
     if isinstance(gra, StereoMolGraph | StereoReactionGraph):
         data["atom_stereo"] = [_relabel_ls(ls, new) for ls in gra.atom_stereo]
         data["bond_stereo"] = [_relabel_ls(ls, new) for ls in gra.bond_stereo]
@@ -249,11 +264,16 @@ def _side(
 ) -> MolGraph | StereoMolGraph:
     """The reactant or product side of a reaction graph."""
     dropped = set(gra.forming if side == "reactant" else gra.breaking)
+    bonds = [bond for bond in gra.bonds if bond not in dropped]
     data: dict[str, Any] = {
         "symbols": gra.symbols,
-        "bonds": [bond for bond in gra.bonds if bond not in dropped],
+        "bonds": bonds,
         "charge": gra.charge,
         "spin": gra.spin,
+        # Stopgap until reaction graphs have fragments (protomol#22)
+        "fragments": _stopgap_fragments(
+            gra.symbols, bonds, charge=gra.charge, spin=gra.spin
+        ),
     }
     if isinstance(gra, ReactionGraph):
         return MolGraph(**data)

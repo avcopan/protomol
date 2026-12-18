@@ -7,12 +7,14 @@ the trivial sites, and checks charge and spin.
 
 import itertools
 import math
+from collections.abc import Sequence
 
 import networkx as nx
 from pydantic import ValidationError
 from rdkit import Chem
 
 from ._backend import from_smg, to_smg
+from ._lewis import _fragments_as_drawn
 from ._reaction import reaction_graph, relabel
 from ._stereo import (
     AtomStereo,
@@ -25,6 +27,7 @@ from ._stereo import (
 from ._ts import _with_ts_slot
 from ._types import (
     AnyGraph,
+    Fragment,
     GraphError,
     StereoMolGraph,
     StereoReactionGraph,
@@ -84,15 +87,22 @@ def from_smiles(
     1
 
     Args:
-        smiles: A species SMILES; may have several fragments ("CC.[OH]").
+        smiles: A species SMILES; may have several fragments ("CC.[OH]"), each read
+            as drawn: its formal charges sum to its charge, and its radical
+            electrons (RDKit's count: maximal pairing, then Hund's rule per atom:
+            [CH2] and [O] → 2; O=O → 0) are its spin. The one fragment of a connected
+            SMILES takes `spin`, if given (singlet [CH2]).
         charge: Checked against the sum of formal charges; default: that sum.
-        spin: Unpaired electrons (2S); default: RDKit's radical-electron count
-            (maximal pairing, then Hund's rule per atom: [CH2] and [O] → 2; O=O → 0).
+        spin: 2S, the multiplicity minus one; checked against the fragment spins.
+            Default: the one total the fragment spins can couple to; if there are
+            several (`[CH3].[CH3]`: 0 or 2), give it.
 
     Raises:
         GraphError: For an unparsable SMILES, a reaction SMILES (use
             `from_reaction_smiles`, or `ts_graphs` for unmapped sides), a
-            charge that differs from the formal charges, or a spin of the wrong parity.
+            charge that differs from the formal charges, a spin of the wrong parity
+            or one the fragment spins can't couple to, or no `spin` where they can
+            couple to several.
     """
     if ">" in smiles:
         msg = f"{smiles!r} is a reaction SMILES; use `from_reaction_smiles`"
@@ -122,8 +132,8 @@ def from_reaction_smiles(
             numbers.
         charge: Checked against the sum of formal charges on each side; default: that
             sum.
-        spin: Unpaired electrons (2S); default: the lower of the two sides' radical
-            electron counts (`from_smiles`'s default).
+        spin: 2S, the multiplicity minus one; default: the lower of the two sides'
+            radical electron counts.
 
     Raises:
         GraphError: For a SMILES that isn't a reaction SMILES or that RDKit can't
@@ -210,9 +220,8 @@ def _perceive(
             f"({formal_charge})"
         )
         raise GraphError(msg)
-    if spin is None:
-        spin = _radical_electrons(mol)
-    return _from_rdkit_mol(mol, charge=formal_charge, spin=spin)
+    fragments = _fragments_as_drawn(mol, spin)
+    return _from_rdkit_mol(mol, charge=formal_charge, spin=spin, fragments=fragments)
 
 
 def _radical_electrons(mol: Chem.Mol) -> int:
@@ -287,16 +296,24 @@ def _place_lone_pairs_like_implicit_hs(mol: Chem.Mol) -> None:
             atom.SetChiralTag(_TETRAHEDRAL_TAGS[tag])
 
 
-def _from_rdkit_mol(mol: Chem.Mol, *, charge: int, spin: int) -> StereoMolGraph:
+def _from_rdkit_mol(
+    mol: Chem.Mol,
+    *,
+    charge: int,
+    spin: int | None,
+    fragments: Sequence[Fragment],
+) -> StereoMolGraph:
     """The stereo graph of an RDKit molecule with explicit H, in its atom order.
 
     The low-T scheme `from_smiles` documents: stereomolgraph perceives the LS from the
     Lewis structure, its resonance structures and the chiral tags, then the chain LS,
     the linear-end rule, the alkenyl radicals, the pyramidal atoms and radicals, the
-    partial double bonds and the trivial sites. `from_geometry` shares it.
+    partial double bonds and the trivial sites. `from_geometry` shares it. A `spin` of
+    None is inferred from the fragments, if they allow only one.
     """
     try:
-        gra = from_smg(_RDMOL_TO_SMG(mol), charge=charge, spin=spin)
+        smg = _RDMOL_TO_SMG(mol)
+        gra = from_smg(smg, charge=charge, spin=spin, fragments=fragments)
         linear = _linear_atoms(mol)
         for chain in _cumulated_chains(mol):
             gra = _with_chain_stereo(gra, chain, linear, mol)
