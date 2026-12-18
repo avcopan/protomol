@@ -117,7 +117,7 @@ def test_spin_is_inferred_only_when_one_total_is_possible() -> None:
         fragments=[_fragment([0], spin=2), _fragment([1, 2])],
     )
     assert o_h2.spin == 2
-    with pytest.raises(ValueError, match="couple to 0 or 2; give `spin`"):
+    with pytest.raises(ValidationError, match="couple to 0 or 2; give `spin`"):
         pm.MolGraph(
             symbols=list("CHHHCHHH"),
             bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
@@ -191,7 +191,7 @@ def test_charge_is_the_sum_of_the_fragment_charges() -> None:
 )
 def test_bad_fragments_raise(fields: dict[str, Any], match: str) -> None:
     """Fragments must be the connected pieces, with the totals' charge and spin."""
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValidationError, match=match):
         pm.StereoMolGraph(**CH3_O2, **fields)
 
 
@@ -206,7 +206,7 @@ def test_bad_fragments_raise(fields: dict[str, Any], match: str) -> None:
 )
 def test_bad_fragment_raises(fragment: dict[str, Any], match: str) -> None:
     """A fragment has atoms, each once, and gives its charge and spin."""
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValidationError, match=match):
         pm.Fragment(**fragment)
 
 
@@ -604,3 +604,9 @@ def test_is_determined() -> None:
     assert pm.is_determined(_sn2(stereo_changes=[pm.StereoChange(reactant=TET, ts=ts)]))
     product = pm.Tetrahedral(atoms=(0, 1, 2, 4, 5))
     assert not pm.is_determined(_sn2(stereo_changes=[pm.StereoChange(product=product)]))
+
+
+def test_repr_leaves_out_one_fragment() -> None:
+    """The repr has `fragments` only when there are several, like the JSON."""
+    assert "fragments" not in repr(pm.from_smiles("[CH3]"))
+    assert "fragments" in repr(pm.from_smiles("[CH3].[CH3]", spin=0))

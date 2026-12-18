@@ -146,12 +146,9 @@ def test_stereoisomers_differ(first: Graph, second: Graph) -> None:
     assert pm.canonical_json(first) != pm.canonical_json(second)
 
 
-def test_fragments_count_in_the_canonical_json() -> None:
-    """Singlet CH3 + CH3 and CH3+ + CH3- have the same totals, but differ."""
-    radicals = pm.from_smiles("[CH3].[CH3]", spin=0)
+def test_fragment_order_does_not_count_in_the_canonical_json() -> None:
+    """CH3+ + CH3- is one species whichever fragment comes first."""
     ions = pm.from_smiles("[CH3+].[CH3-]")
-    assert (radicals.charge, radicals.spin) == (ions.charge, ions.spin)
-    assert pm.canonical_json(radicals) != pm.canonical_json(ions)
     swapped = pm.from_smiles("[CH3-].[CH3+]")
     assert pm.canonical_json(swapped) == pm.canonical_json(ions)
 

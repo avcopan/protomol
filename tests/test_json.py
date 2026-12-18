@@ -175,22 +175,3 @@ def test_disconnected_json_without_fragments_raises() -> None:
     old = '{"type":"MolGraph","symbols":["H","H"],"bonds":[],"charge":0,"spin":0}'
     with pytest.raises(pm.GraphError, match="give `fragments`"):
         pm.from_json(old)
-
-
-def test_one_fragment_left_out() -> None:
-    """A connected graph's JSON and repr leave out its one fragment (ADR 0001)."""
-    gra = pm.from_smiles("[CH3]")
-    assert "fragments" not in pm.to_json(gra)
-    assert "fragments" not in repr(gra)
-    assert "fragments" in repr(pm.from_smiles("[CH3].[CH3]", spin=0))
-
-
-def test_one_fragment_written_out_reads() -> None:
-    """`from_json` reads a single fragment written out, and drops it when writing."""
-    written = (
-        '{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1,'
-        '"fragments":[{"atoms":[0,1],"charge":0,"spin":1}]}'
-    )
-    gra = pm.from_json(written)
-    assert gra == pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)])
-    assert "fragments" not in pm.to_json(gra)

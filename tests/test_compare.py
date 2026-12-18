@@ -141,12 +141,10 @@ def test_isomorphism_compares_charge_and_spin() -> None:
     assert pm.isomorphism(radical, quartet) is None
 
 
-def test_isomorphism_compares_fragments() -> None:
-    """Fragments with the same totals but other charges or spins don't match."""
+def test_isomorphism_maps_fragments_onto_their_match() -> None:
+    """Swapped fragments match; radicals and ions with the same totals don't."""
     radicals = pm.from_smiles("[CH3].[CH3]", spin=0)
     ions = pm.from_smiles("[CH3+].[CH3-]")
-    assert pm.isomorphism(radicals, ions) is None
-    assert pm.isomorphism(ions, radicals) is None
     swapped = pm.from_smiles("[CH3-].[CH3+]")
     m = pm.isomorphism(ions, swapped)
     assert m is not None

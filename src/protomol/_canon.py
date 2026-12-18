@@ -57,7 +57,7 @@ def canonical_form[G: AnyGraph](gra: G, /) -> tuple[G, tuple[int, ...]]:
     """
     atom_map = canon_numbering(gra)
     canonical = relabel(gra, atom_map)
-    if chain_items(canonical) or _has_fragment_values(canonical):
+    if chain_items(canonical) or _fragment_values_differ(canonical):
         tie_break = _smallest_relabelling(canonical)
         atom_map = tuple(atom_map[i] for i in tie_break)
         canonical = relabel(gra, atom_map)
@@ -83,7 +83,7 @@ def _smallest_relabelling(canonical: AnyGraph) -> tuple[int, ...]:
     return min(candidates.values(), key=lambda aut: to_json(relabel(canonical, aut)))
 
 
-def _has_fragment_values(gra: AnyGraph) -> bool:
+def _fragment_values_differ(gra: AnyGraph) -> bool:
     """Whether the fragments differ in charge or spin, which the numbering can't see."""
     return len(set(_fragment_values(gra))) > 1
 

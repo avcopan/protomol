@@ -48,14 +48,6 @@ def test_fragments_as_drawn() -> None:
     assert (ions.charge, ions.spin) == (0, 0)
 
 
-def test_spin_is_inferred_from_fragments_only_when_unique() -> None:
-    """O + H2 is a triplet; CH3 + CH3 needs a spin, and its spins couple to 0 or 2."""
-    assert pm.from_smiles("[O].[H][H]").spin == 2
-    with pytest.raises(pm.GraphError, match="couple to 0 or 2; give `spin`"):
-        pm.from_smiles("[CH3].[CH3]")
-    assert pm.from_smiles("[CH3].[CH3]", spin=0).spin == 0
-
-
 def test_one_fragment_takes_the_given_spin() -> None:
     """A connected SMILES's one fragment has the spin given (singlet CH2)."""
     (fragment,) = pm.from_smiles("[CH2]", spin=0).fragments

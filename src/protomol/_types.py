@@ -217,10 +217,10 @@ class MolGraph(_Graph):
     each with its charge and spin (see `Fragment`); the charges sum to `charge`, and the
     spins can couple to `spin`. A connected graph has one, with the totals, and may
     leave it out (the repr and the JSON leave it out too); a disconnected graph must
-    give them. The spin defaults to the one
-    total the fragment spins can couple to (raising if there are several), and for a
-    connected graph without `fragments` to the lowest the electron count allows. With
-    `fragments`, the charge defaults to the sum of theirs:
+    give them. The spin defaults to the one total the fragment spins can couple to
+    (raising if there are several), and for a connected graph without `fragments` to
+    the lowest the electron count allows. With `fragments`, the charge defaults to the
+    sum of theirs:
 
     >>> MolGraph(symbols=["C", "H", "H", "H"], bonds=[(0, 1), (0, 2), (0, 3)]).spin
     1

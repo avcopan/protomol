@@ -180,10 +180,10 @@ class Matchable:
         return int(numpy_int_multiset_hash(self.colors))
 
 
-def matchable(gra: AnyGraph, /, *, fragment_values: bool = True) -> Matchable:
+def matchable(gra: AnyGraph, /, *, label_fragments: bool = True) -> Matchable:
     """`gra` prepared for `vf2pp`, with the labels the back-end's `__eq__` uses.
 
-    With `fragment_values`, each atom's label also holds its fragment's charge and spin.
+    With `label_fragments`, each atom's label also holds its fragment's charge and spin.
     """
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     stereo = isinstance(gra, StereoMolGraph | StereoReactionGraph)
@@ -201,7 +201,7 @@ def matchable(gra: AnyGraph, /, *, fragment_values: bool = True) -> Matchable:
         }[reaction, stereo]
         labels = ("atom_type", "reaction") if reaction else ("atom_type",)
         atom_labels = label_hash(smg, atom_labels=labels)
-        if fragment_values and isinstance(gra, MolGraph | StereoMolGraph):
+        if label_fragments and isinstance(gra, MolGraph | StereoMolGraph):
             atom_labels = _with_fragment_values(atom_labels, gra)
         colors = refine(smg, atom_labels=atom_labels)
     return Matchable(
@@ -243,7 +243,7 @@ def automorphisms(gra: AnyGraph, /) -> Iterator[tuple[int, ...]]:
     differs from `gra` at most in its chain items and fragments. The maps are
     `relabel`'s.
     """
-    match = matchable(gra, fragment_values=False)
+    match = matchable(gra, label_fragments=False)
     if not len(match.colors):
         yield ()
         return

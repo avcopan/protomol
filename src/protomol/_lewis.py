@@ -37,10 +37,10 @@ def _lewis(gra: MolGraph | StereoMolGraph) -> Chem.Mol:
     Raises:
         GraphError: If no Lewis structure fits the bonds, charge and spin.
     """
-    return _lewis_of(gra.symbols, gra.bonds, charge=gra.charge, spin=gra.spin)
+    return _lewis_from_fields(gra.symbols, gra.bonds, charge=gra.charge, spin=gra.spin)
 
 
-def _lewis_of(
+def _lewis_from_fields(
     symbols: Sequence[str], bonds: Sequence[AtomPair], *, charge: int, spin: int
 ) -> Chem.Mol:
     """`_lewis` of the graph with these fields, without building it.
@@ -104,5 +104,5 @@ def _stopgap_fragments(
     )
     if charge == 0 and spin in _coupled_spins([f.spin for f in neutral]):
         return neutral
-    lewis = _lewis_of(symbols, bonds, charge=charge, spin=spin)
+    lewis = _lewis_from_fields(symbols, bonds, charge=charge, spin=spin)
     return _fragments_as_drawn(lewis, spin=spin)
