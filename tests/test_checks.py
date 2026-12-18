@@ -1,8 +1,9 @@
 """Tests for the graph-geometry checks an assigned graph goes through.
 
-`with_measured_parities` corrects a graph's stereo at its own sites,
-`connectivity_changes` compares a species graph's bonds with perception, and
-`saddle_point_mismatches` checks a reaction graph against a saddle point.
+`with_measured_parities` corrects a graph's stereo at its own sites, and
+`geometry_mismatches` reports where a graph and a geometry disagree: here its
+connectivity part, on species graphs and saddle points (its stereo part is tested with
+the parity readers in test_geometry.py).
 """
 
 from dataclasses import replace
@@ -74,16 +75,12 @@ def test_with_measured_parities_needs_the_graphs_atoms() -> None:
         pm.with_measured_parities(pm.from_smiles("OC"), pm.embed(pm.from_smiles("CO")))
 
 
-# connectivity_changes: ethane's C0-C1 (radius sum 1.5 A) pulled apart, CH3 by CH3
+# geometry_mismatches, connectivity: ethane's C0-C1 (radius sum 1.5 A) pulled apart
 
 ETHANE = pm.from_smiles("CC")
 ETHANE_SPLIT = ((0, 2, 3, 4), (1, 5, 6, 7))
-NO_CHANGES = pm.ConnectivityChanges(
-    missing_bonds=(),
-    extra_bonds=(),
-    borderline_missing_bonds=(),
-    borderline_extra_bonds=(),
-    fragments=(),
+AGREE = pm.ConnectivityMismatches(
+    missing_bonds=(), extra_bonds=(), fragments=(), distant_reacting_bonds=()
 )
 
 
@@ -116,7 +113,7 @@ def _h_pair_at(ratio: float) -> ag.Geometry:
             ETHANE,
             _ethane_at(1.35 * 1.5),
             0.1,
-            {"borderline_missing_bonds": ((0, 1),), "fragments": ETHANE_SPLIT},
+            {},
         ),
         (
             ETHANE,
@@ -136,7 +133,21 @@ def _h_pair_at(ratio: float) -> ag.Geometry:
             ),
             _h_pair_at(1.25),
             0.1,
-            {"borderline_extra_bonds": ((0, 1),)},
+            {},
+        ),
+        (
+            pm.MolGraph(
+                symbols=["H", "H"],
+                bonds=[],
+                spin=2,
+                fragments=[
+                    pm.Fragment(atoms=(0,), charge=0, spin=1),
+                    pm.Fragment(atoms=(1,), charge=0, spin=1),
+                ],
+            ),
+            _h_pair_at(1.1),
+            0.1,
+            {"extra_bonds": ((0, 1),)},
         ),
         (
             pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)], spin=0),
@@ -148,125 +159,128 @@ def _h_pair_at(ratio: float) -> ag.Geometry:
     ],
     ids=[
         "severed",
-        "borderline-missing",
+        "near-cutoff-missing",
         "narrow-margin",
-        "borderline-extra",
+        "near-cutoff-extra",
+        "extra",
         "wrong-bond",
         "own-fragments",
     ],
 )
-def test_connectivity_changes_sorts_each_disagreement(
+def test_geometry_mismatches_connectivity_of_a_species(
     gra: pm.MolGraph,
     geo: ag.Geometry,
     margin: float,
     expected: dict[str, tuple[object, ...]],
 ) -> None:
-    """Clear and borderline (1.3 ± `margin` times the radius sum) bonds; new fragments.
+    """Bonds clearly (beyond 1.3 ± `margin` times the radius sum) missing or extra.
 
-    A C-C bond at 2.5 A is 1.67 times the sum, so clearly missing; at 1.35 times it is
-    borderline unless `margin` is under 0.05. A graph's own fragments aren't reported.
+    A C-C bond at 2.5 A is 1.67 times the sum, so missing; at 1.35 times it agrees
+    unless `margin` is under 0.05. A graph's own fragments aren't reported.
     """
-    changes = pm.connectivity_changes(gra, geo, margin=margin)
-    assert changes == replace(NO_CHANGES, **expected)
-    assert bool(changes) is bool(expected)
+    result = pm.geometry_mismatches(gra, geo, margin=margin).connectivity
+    assert result == replace(AGREE, **expected)
 
 
-def test_connectivity_changes_takes_a_species_graph() -> None:
-    """A reaction graph is checked with `saddle_point_mismatches` instead."""
-    ts = pm.examples.abstraction_ts()
-    with pytest.raises(TypeError):
-        pm.connectivity_changes(ts, pm.embed(pm.reactants(ts)))  # ty: ignore[invalid-argument-type]
-
-
-# saddle_point_mismatches: ethane + OH, with H3 between C0 (breaking) and O2 (forming)
+# geometry_mismatches, connectivity of a saddle point: ethane + OH, with H3 between C0
+# (breaking) and O2 (forming), and H9 on O2
 
 ABSTRACTION = pm.examples.abstraction_ts()
-# The graph for H4's abstraction instead of H3's
-OTHER_H = pm.ReactionGraph(
-    symbols=ABSTRACTION.symbols,
-    bonds=[*(b for b in ABSTRACTION.bonds if b != (2, 3)), (2, 4)],
-    spin=ABSTRACTION.spin,
-    reactant_fragments=ABSTRACTION.reactant_fragments,
-    product_fragments=[
-        pm.Fragment(atoms=(0, 1, 3, 5, 6, 7, 8), charge=0, spin=1),
-        pm.Fragment(atoms=(2, 4, 9), charge=0, spin=0),
-    ],
-    breaking=[(0, 4)],
-    forming=[(2, 4)],
-)
-NO_MISMATCHES = pm.SaddlePointMismatches(
-    distant_forming_bonds=(),
-    unstretched_breaking_bonds=(),
-    severed_breaking_bonds=(),
-)
-DEFAULT_RANGE = (1.05, 2.0)
+ABSTRACTION_SPLIT = ((0, 1, 2, 3, 4, 5, 6, 7, 8), (9,))
 
 
-def _abstraction_at(c_h: float, h_o: float = 1.25) -> ag.Geometry:
-    """H3 at `c_h` A from C0 along their bond, O2 `h_o` A beyond it, H9 to the side."""
+def _abstraction_at(c_h: float, h_o: float = 1.25, o_h: float = 0.97) -> ag.Geometry:
+    """H3 at `c_h` A from C0 along their bond, O2 `h_o` A beyond it, H9 to the side.
+
+    H9 is `o_h` A from O2.
+    """
     geo = pm.embed(pm.reactants(ABSTRACTION))
     xyz = np.array(geo.coordinates)
     axis = (xyz[3] - xyz[0]) / np.linalg.norm(xyz[3] - xyz[0])
     xyz[3] = xyz[0] + c_h * axis
     xyz[2] = xyz[3] + h_o * axis
     side = np.cross(axis, [0.0, 0.0, 1.0])
-    xyz[9] = xyz[2] + 0.97 * side / np.linalg.norm(side)
+    xyz[9] = xyz[2] + o_h * side / np.linalg.norm(side)
     return ag.Geometry(symbols=geo.symbols, coordinates=xyz, charge=0, spin=1)
 
 
 @pytest.mark.parametrize(
-    ("gra", "geo", "reacting_range", "expected"),
+    ("gra", "geo", "reacting_cutoff", "expected"),
     [
-        (ABSTRACTION, _abstraction_at(1.3), DEFAULT_RANGE, {}),
-        (ts_graph("MR_3080_0"), ts_geometry("MR_3080_0"), DEFAULT_RANGE, {}),
-        (
-            OTHER_H,
-            _abstraction_at(1.3),
-            DEFAULT_RANGE,
-            {
-                "distant_forming_bonds": ((2, 4),),
-                "unstretched_breaking_bonds": ((0, 4),),
-            },
-        ),
+        (ABSTRACTION, _abstraction_at(1.3), 2.0, {}),
+        (ts_graph("MR_3080_0"), ts_geometry("MR_3080_0"), 2.0, {}),
+        (ABSTRACTION, _abstraction_at(1.09, h_o=0.97), 2.0, {}),
         (
             ABSTRACTION,
             _abstraction_at(2.4, h_o=1.0),
-            DEFAULT_RANGE,
-            {"severed_breaking_bonds": ((0, 3),)},
+            2.0,
+            {"distant_reacting_bonds": ((0, 3),)},
+        ),
+        (
+            ABSTRACTION,
+            _abstraction_at(1.3, h_o=3.0),
+            2.0,
+            {"distant_reacting_bonds": ((2, 3),)},
         ),
         (
             ABSTRACTION,
             _abstraction_at(1.3),
-            (1.3, 2.0),
-            {"unstretched_breaking_bonds": ((0, 3),)},
+            1.25,
+            {"distant_reacting_bonds": ((2, 3),)},
         ),
+        (
+            ABSTRACTION,
+            _abstraction_at(1.3, o_h=2.5),
+            2.0,
+            {"missing_bonds": ((2, 9),), "fragments": ABSTRACTION_SPLIT},
+        ),
+        (ABSTRACTION, _abstraction_at(1.3, o_h=1.35 * 0.95), 2.0, {}),
     ],
     ids=[
         "partial-c-h",
         "rgd1-ring-closure",
-        "other-hydrogen",
-        "severed",
-        "narrow-range",
+        "full-bonds",
+        "severed-breaking",
+        "distant-forming",
+        "narrow-cutoff",
+        "severed-other-bond",
+        "near-cutoff-other-bond",
     ],
 )
-def test_saddle_point_mismatches_sorts_each_disagreement(
-    gra: pm.ReactionGraph,
+def test_geometry_mismatches_connectivity_of_a_saddle_point(
+    gra: pm.ReactionGraph | pm.StereoReactionGraph,
     geo: ag.Geometry,
-    reacting_range: tuple[float, float],
+    reacting_cutoff: float,
     expected: dict[str, tuple[object, ...]],
 ) -> None:
-    """Forming bonds not between nearest atoms, and breaking bonds not partial.
+    """The other bonds as on a species; breaking and forming bonds near enough.
 
-    A partial C-H at 1.3 A (1.21 times the radius sum) is stretched; at 2.4 A (2.2
-    times) it is severed. In the graph for H4's abstraction, the O came in on H3, and
-    C0-H4 is whole.
+    A breaking or forming bond is reported only beyond `reacting_cutoff` times the
+    radius sum, however full: C0-H3 at 2.4 A is 2.2 times, O2-H3 at 3.0 A 3.2 times
+    (at 1.25 A, 1.32 times). O2-H9 (radius sum 0.95 A) at 2.5 A is missing and splits
+    H9 off; the breaking and forming bonds count as bonds for the fragments, so a far
+    one splits nothing.
     """
-    result = pm.saddle_point_mismatches(gra, geo, reacting_range=reacting_range)
-    assert result == replace(NO_MISMATCHES, **expected)
-    assert bool(result) is bool(expected)
+    result = pm.geometry_mismatches(
+        gra, geo, reacting_cutoff=reacting_cutoff
+    ).connectivity
+    assert result == replace(AGREE, **expected)
 
 
-def test_saddle_point_mismatches_takes_a_reaction_graph() -> None:
-    """A species graph is checked with `connectivity_changes` instead."""
-    with pytest.raises(TypeError):
-        pm.saddle_point_mismatches(ETHANE, pm.embed(ETHANE))  # ty: ignore[invalid-argument-type]
+@pytest.mark.parametrize(
+    ("connectivity", "stereo", "expected"),
+    [
+        (AGREE, (), False),
+        (replace(AGREE, distant_reacting_bonds=((0, 1),)), (), True),
+        (AGREE, (1,), True),
+    ],
+    ids=["agree", "connectivity", "stereo"],
+)
+def test_geometry_mismatches_is_true_where_they_disagree(
+    connectivity: pm.ConnectivityMismatches,
+    stereo: tuple[int, ...],
+    expected: bool,  # noqa: FBT001
+) -> None:
+    """True when any field of either part is non-empty."""
+    result = pm.GeometryMismatches(connectivity=connectivity, stereo=stereo)
+    assert bool(result) is expected

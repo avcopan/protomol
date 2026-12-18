@@ -1,18 +1,17 @@
-"""Graphs and geometries: `from_geometry`, `embed`, `with_parities`, the mismatch check.
+"""Graphs and geometries: `from_geometry`, `embed`, `with_parities`.
 
 Atom i of the graph is atom i of the geometry. `from_geometry` takes the LS sites
 `from_smiles` gives (the low-T approximation, through the same pipeline) and reads each
 site's parity from the coordinates. `embed` runs RDKit's ETKDG on the graph's Lewis
 structure, with its determined LS as constraints, and checks the result with the same
-parity readers. `geometry_mismatches` compares a graph with a geometry through the same
-bond perception and parity readers (P61). `with_parities` fills a graph's undetermined
-parities from a geometry, a species' or a saddle point's (P96, P97).
+parity readers. `with_parities` fills a graph's undetermined parities from a geometry, a
+species' or a saddle point's (P96, P97). The bond perception and parity readers here
+are also `geometry_mismatches`'s (`_checks`, P61).
 """
 
 import itertools
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any, overload
 
 import numpy as np
@@ -30,19 +29,15 @@ from ._stereo import (
     StereoChange,
     Tetrahedral,
     TrigonalBipyramidal,
-    site,
 )
 from ._ts import _ts_sites, _ts_slot, _undetermined
 from ._types import (
     AnyGraph,
-    AtomPair,
     Fragment,
     MolGraph,
-    ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
     _site,
-    _site_key,
     with_stereo,
 )
 from ._vendor.stereomolgraph.coords import handedness
@@ -54,9 +49,6 @@ type _Vector = np.ndarray[tuple[int], np.dtype[np.float64]]
 # Below these, a centre is flat or a bond twisted by about 90° (no parity is read)
 _MIN_VOLUME = 0.3  # |det| of three unit-vector differences; ideal tetrahedron: 3.08
 _MIN_COSINE = 0.3  # |cos| (planar) or |sin| (axial) of the dihedral between the ends
-# A breaking or forming bond's length at a TS, over the covalent-radius sum (P69)
-# (a full bond is up to about 1.03 times the sum with autogeom's radii)
-_REACTING_RANGE = (1.05, 2.0)
 # Bonded below this times the covalent-radius sum (`autogeom.adjacency_matrix`'s sigma)
 _BOND_CUTOFF = 1.3
 
@@ -125,99 +117,6 @@ def from_geometry(
         fragments=checked.fragments,
     )
     return _with_parities_from(gra, np.asarray(geo.coordinates, dtype=np.float64))
-
-
-@dataclass(frozen=True)
-class GeometryMismatches:
-    """Where a graph and a geometry disagree (`geometry_mismatches`).
-
-    Each field is a sorted tuple. It is true when any field is non-empty, like a
-    container, so `not geometry_mismatches(gra, geo)` means they agree (P77).
-
-    Attributes:
-        missing_bonds: The graph's bonds that the geometry doesn't have.
-        extra_bonds: The geometry's bonds that the graph doesn't have.
-        reacting_bonds: A reaction graph's breaking and forming bonds whose length in
-            the geometry is outside a TS's range: a full bond (at most 1.05 times the
-            covalent-radius sum), or longer than twice the sum (P69). Empty for a
-            species.
-        stereo: The sites (as `site(ls)` gives them) of the LS whose parity the
-            geometry contradicts.
-    """
-
-    missing_bonds: tuple[tuple[int, int], ...]
-    extra_bonds: tuple[tuple[int, int], ...]
-    reacting_bonds: tuple[tuple[int, int], ...]
-    stereo: tuple[int | AtomPair, ...]
-
-    def __bool__(self) -> bool:
-        """True if the graph and the geometry disagree anywhere."""
-        return bool(
-            self.missing_bonds or self.extra_bonds or self.reacting_bonds or self.stereo
-        )
-
-
-def geometry_mismatches(gra: AnyGraph, /, geo: Geometry) -> GeometryMismatches:
-    """Where the graph and the geometry disagree, atom i on atom i.
-
-    Bonds are perceived from covalent radii as `from_geometry` perceives them, and each
-    determined LS's parity is read with `from_geometry`'s readers. An LS the
-    coordinates don't decide (a flat centre, a double bond twisted by about 90°) is
-    not a mismatch, and neither is an undetermined LS.
-
-    A reaction graph's geometry is its TS's: the bonds that neither break nor form
-    are compared, the breaking and forming bonds must be partial (`reacting_bonds`),
-    and the LS that don't change and the determined `ts` slots are read, a slot on its
-    listed neighbours (P69). An end point is checked on its side:
-    `geometry_mismatches(products(ts), geo)`.
-
-    >>> from protomol import embed, examples, from_smiles
-    >>> gra = examples.species()
-    >>> geometry_mismatches(gra, embed(gra))
-    GeometryMismatches(missing_bonds=(), extra_bonds=(), reacting_bonds=(), stereo=())
-    >>> bool(geometry_mismatches(gra, embed(gra)))
-    False
-    >>> geometry_mismatches(gra, embed(from_smiles(r"C[C@H](O)/C=C/C"))).stereo
-    (1,)
-
-    Raises:
-        GraphError: If the geometry's symbols differ from the graph's.
-        NotImplementedError: For an LS kind the readers don't read (only
-            `Tetrahedral`, `TrigonalBipyramidal`, `PlanarBond` and `AtropBond` are
-            read).
-    """
-    _check_symbols(gra, geo)
-    changing: set[tuple[int, int]] = (
-        {*gra.breaking, *gra.forming}
-        if isinstance(gra, ReactionGraph | StereoReactionGraph)
-        else set()
-    )
-    graph_bonds = set(gra.bonds) - changing
-    geo_bonds = set(_perceived_bonds(geo)) - changing
-    ratios = _radius_ratios(geo)
-    reacting = [
-        b
-        for b in sorted(changing)
-        if not _REACTING_RANGE[0] <= ratios[b] <= _REACTING_RANGE[1]
-    ]
-    xyz = np.asarray(geo.coordinates, dtype=np.float64)
-    stereo: list[int | tuple[int, int]] = []
-    if isinstance(gra, StereoMolGraph | StereoReactionGraph):
-        lss: list[Stereo] = [*gra.atom_stereo, *gra.bond_stereo]
-        if isinstance(gra, StereoReactionGraph):
-            lss.extend(c.ts for c in gra.stereo_changes if c.ts is not None)
-        for ls in sorted(lss, key=lambda ls: _site_key(site(ls))):
-            if ls.parity is None:
-                continue
-            measured = _ls_from_coords(ls, xyz)
-            if measured.parity is not None and measured != ls:
-                stereo.append(site(ls))
-    return GeometryMismatches(
-        missing_bonds=tuple(sorted(graph_bonds - geo_bonds)),
-        extra_bonds=tuple(sorted(geo_bonds - graph_bonds)),
-        reacting_bonds=tuple(reacting),
-        stereo=tuple(stereo),
-    )
 
 
 def _check_symbols(gra: AnyGraph, geo: Geometry) -> None:

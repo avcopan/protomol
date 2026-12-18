@@ -47,6 +47,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- One graph-geometry check: `geometry_mismatches(gra, geo, *, margin=0.1,
+  reacting_cutoff=2.0)` returns `GeometryMismatches(connectivity, stereo)`, and
+  `with_measured_parities` stays the correction. `connectivity_changes`,
+  `saddle_point_mismatches` and `SaddlePointMismatches` are gone; the `connectivity`
+  part is a `ConnectivityMismatches` (was `ConnectivityChanges`): `missing_bonds`,
+  `extra_bonds`, `fragments` and `distant_reacting_bonds` (avcopan/protomol#31).
+- Only basic consistency is checked. A bond difference within `margin` of the 1.3
+  times radius-sum cutoff agrees (the `borderline_*` fields are gone, and the old
+  `geometry_mismatches` reported any difference). On a saddle point, the bonds that
+  neither break nor form are compared as on a species, and a breaking or forming bond
+  is reported only beyond `reacting_cutoff` times the sum: its length isn't otherwise
+  judged (the old `reacting_bonds` lower bound and `saddle_point_mismatches`'
+  nearest-atom and stretched rules are gone). The breaking and forming bonds count as
+  bonds for `fragments`, so a saddle point is reported split only where another bond is
+  severed (avcopan/protomol#31).
 - The graph arguments of public functions are positional-only: `gra` for one graph,
   `gra1, gra2` for `isomorphism`, and `graphs` for `deduplicate`. Passing them by keyword
   (`gra=`, `g=`, `srg=`, `g1=`) no longer works. `reaction_graph` and `ts_graphs` keep

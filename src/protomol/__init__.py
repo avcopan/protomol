@@ -15,10 +15,9 @@ from ._canon import (
 )
 from ._ccv import ts_graphs
 from ._checks import (
-    ConnectivityChanges,
-    SaddlePointMismatches,
-    connectivity_changes,
-    saddle_point_mismatches,
+    ConnectivityMismatches,
+    GeometryMismatches,
+    geometry_mismatches,
     with_measured_parities,
 )
 from ._compare import deduplicate, isomorphism
@@ -33,13 +32,7 @@ from ._flex import (
     umbrellas,
 )
 from ._fragments import combine, split
-from ._geometry import (
-    GeometryMismatches,
-    embed,
-    from_geometry,
-    geometry_mismatches,
-    with_parities,
-)
+from ._geometry import embed, from_geometry, with_parities
 from ._isomers import stereoisomers, transition_state
 from ._json import from_json, to_json
 from ._low_t import low_t
@@ -89,7 +82,7 @@ __all__ = [
     "AtomStereo",
     "AtropBond",
     "BondStereo",
-    "ConnectivityChanges",
+    "ConnectivityMismatches",
     "Fragment",
     "GeometryMismatches",
     "GraphError",
@@ -98,7 +91,6 @@ __all__ = [
     "PlanarBond",
     "ReactionGraph",
     "Rotor",
-    "SaddlePointMismatches",
     "SquarePlanar",
     "Stereo",
     "StereoChange",
@@ -112,7 +104,6 @@ __all__ = [
     "canonical_form",
     "canonical_json",
     "combine",
-    "connectivity_changes",
     "deduplicate",
     "display",
     "embed",
@@ -139,7 +130,6 @@ __all__ = [
     "reverse",
     "rings",
     "rotors",
-    "saddle_point_mismatches",
     "site",
     "split",
     "stereo_at",

@@ -252,18 +252,13 @@ def test_embed_rejects() -> None:
         pm.embed(pm.MolGraph(symbols=["C"], bonds=[], spin=0))
 
 
-AGREE = pm.GeometryMismatches(
-    missing_bonds=(), extra_bonds=(), reacting_bonds=(), stereo=()
-)
-
-
 @pytest.mark.parametrize("smiles", DETERMINED)
 def test_geometry_mismatches_agree(smiles: str) -> None:
     """A graph agrees with its own embedding and with a geometry it was read from."""
     geo = ag.from_smiles(smiles)
     gra = pm.from_smiles(smiles, spin=geo.spin)
-    assert pm.geometry_mismatches(gra, pm.embed(gra)) == AGREE
-    assert pm.geometry_mismatches(pm.from_geometry(geo), geo) == AGREE
+    assert not pm.geometry_mismatches(gra, pm.embed(gra))
+    assert not pm.geometry_mismatches(pm.from_geometry(geo), geo)
 
 
 def test_geometry_mismatches_stereo() -> None:
@@ -280,56 +275,9 @@ def test_geometry_mismatches_stereo() -> None:
 def test_geometry_mismatches_undetermined() -> None:
     """An undetermined LS, or a plain graph, has no stereo to contradict."""
     geo = pm.embed(pm.from_smiles(r"C[C@H](O)/C=C\C"))
-    assert pm.geometry_mismatches(pm.from_smiles("CC(O)C=CC"), geo) == AGREE
+    assert not pm.geometry_mismatches(pm.from_smiles("CC(O)C=CC"), geo)
     plain = pm.without_stereo(pm.examples.species())
-    assert pm.geometry_mismatches(plain, geo) == AGREE
-
-
-def test_geometry_mismatches_bool() -> None:
-    """True when any field is non-empty (P77)."""
-    assert not AGREE
-    assert pm.GeometryMismatches(
-        missing_bonds=((0, 1),), extra_bonds=(), reacting_bonds=(), stereo=()
-    )
-    assert pm.GeometryMismatches(
-        missing_bonds=(), extra_bonds=((0, 1),), reacting_bonds=(), stereo=()
-    )
-    assert pm.GeometryMismatches(
-        missing_bonds=(), extra_bonds=(), reacting_bonds=(), stereo=(1,)
-    )
-    assert pm.GeometryMismatches(
-        missing_bonds=(), extra_bonds=(), reacting_bonds=((0, 1),), stereo=()
-    )
-
-
-def test_geometry_mismatches_bonds() -> None:
-    """A wrong bond is missing (in the graph only) and extra (in the geometry only)."""
-    gra = pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)], spin=0)
-    geo = pm.embed(pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)]))
-    result = pm.geometry_mismatches(gra, geo)
-    assert result.missing_bonds == ((1, 2),)
-    assert result.extra_bonds == ((0, 2),)
-    assert result.stereo == ()
-
-
-def test_geometry_mismatches_end_points() -> None:
-    """A reaction graph's geometry is its TS's: an end point's bonds aren't partial."""
-    ts = pm.examples.abstraction_ts()  # C0-H3 breaks, O2-H3 forms
-    rct, prd = pm.reactants(ts), pm.products(ts)
-    assert pm.geometry_mismatches(rct, pm.embed(rct)) == AGREE
-    for side in (rct, prd):  # one bond full, the other far
-        result = pm.geometry_mismatches(ts, pm.embed(side))
-        assert result.reacting_bonds == ((0, 3), (2, 3))
-    # A TS: H3 between C0 and O2, both bonds partial
-    geo = pm.embed(rct)
-    xyz = np.array(geo.coordinates)
-    axis = (xyz[3] - xyz[0]) / np.linalg.norm(xyz[3] - xyz[0])
-    xyz[3] = xyz[0] + 1.3 * axis
-    xyz[2] = xyz[3] + 1.25 * axis
-    side = np.cross(axis, [0.0, 0.0, 1.0])
-    xyz[9] = xyz[2] + 0.97 * side / np.linalg.norm(side)
-    ts_geo = ag.Geometry(symbols=geo.symbols, coordinates=xyz, charge=0, spin=1)
-    assert pm.geometry_mismatches(ts, ts_geo) == AGREE
+    assert not pm.geometry_mismatches(plain, geo)
 
 
 def _sn2_ts_geometry(srg: pm.StereoReactionGraph, center: int) -> ag.Geometry:
@@ -365,7 +313,7 @@ def test_geometry_mismatches_sn2_ts() -> None:
     geo = _sn2_ts_geometry(backside, 1)
     (change,) = backside.stereo_changes
     assert isinstance(change.ts, pm.TrigonalBipyramidal)
-    assert pm.geometry_mismatches(backside, geo) == AGREE
+    assert not pm.geometry_mismatches(backside, geo)
     mirror = ag.reflect(geo, [0.0, 0.0, 1.0])
     assert pm.geometry_mismatches(backside, mirror).stereo == (1,)
 
@@ -383,14 +331,14 @@ def test_geometry_mismatches_twisted_ts() -> None:
     ]
     assert agree in ([[True, False], [False, True]], [[False, True], [True, False]])
     # An end point is planar: neither twist is contradicted
-    assert pm.geometry_mismatches(plus, pm.embed(pm.reactants(plus))) == AGREE
+    assert not pm.geometry_mismatches(plus, pm.embed(pm.reactants(plus)))
 
 
 def test_geometry_mismatches_reaction_stereo() -> None:
     """The unchanged LS and the ts slots are compared on a reaction graph."""
     ts = pm.examples.stereoisomerization_ts()
     for side in (pm.reactants(ts), pm.products(ts)):
-        assert pm.geometry_mismatches(ts, pm.embed(side)) == AGREE
+        assert not pm.geometry_mismatches(ts, pm.embed(side))
     # Each side's geometry contradicts the other side at the changing bond
     rct, prd = pm.reactants(ts), pm.products(ts)
     assert pm.geometry_mismatches(rct, pm.embed(prd)).stereo == ((1, 2),)

@@ -1,11 +1,11 @@
-"""Graph-geometry checks for an assigned graph: stereo, connectivity, saddle point.
+"""Graph-geometry checks for an assigned graph: one report, one correction.
 
-Atom i of the graph is atom i of the geometry. Each check reports where the two
-disagree as data, so a caller decides what to do with it (autostorage ADR 0001).
-`with_measured_parities` re-reads the parities at the graph's own sites,
-`connectivity_changes` compares a species graph's bonds with perception, and
-`saddle_point_mismatches` checks a reaction graph's breaking and forming bonds against a
-saddle point (prior art: automol's `geometry_matches` and `could_be_forming_bond`).
+Atom i of the graph is atom i of the geometry. `geometry_mismatches` reports where the
+two disagree as data, so a caller decides what to do with it (autostorage ADR 0001):
+the connectivity (on a saddle point, the bonds that neither break nor form, and
+whether the breaking and forming bonds' atoms are near enough to interact) and the
+stereo. `with_measured_parities` corrects a graph's
+parities at its own sites, the only disagreement a graph can be corrected for in place.
 """
 
 from dataclasses import astuple, dataclass
@@ -16,8 +16,8 @@ from autogeom import Geometry
 
 from ._geometry import (
     _BOND_CUTOFF,
-    _REACTING_RANGE,
     _check_symbols,
+    _ls_from_coords,
     _perceived_bonds,
     _radius_ratios,
     _read,
@@ -34,59 +34,116 @@ from ._types import (
     with_stereo,
 )
 
+# Beyond this times the covalent-radius sum, a breaking or forming bond's atoms don't
+# interact (the old upper bound of a reacting bond at a saddle point, P69)
+_REACTING_CUTOFF = 2.0
+
 
 @dataclass(frozen=True)
-class ConnectivityChanges:
-    """Where a species graph and its geometry disagree on bonds.
-
-    Returned by `connectivity_changes`.
+class ConnectivityMismatches:
+    """Where a graph's bonds and its geometry disagree (`GeometryMismatches`).
 
     Each field is a sorted tuple. It is true when any field is non-empty, like a
-    container, so `not connectivity_changes(gra, geo)` means they agree.
+    container. A bond within the margin of the cutoff agrees either way, so a field
+    lists only clear differences.
 
     Attributes:
         missing_bonds: The graph's bonds that are clearly broken in the geometry.
         extra_bonds: The geometry's bonds that the graph clearly doesn't have.
-        borderline_missing_bonds: The graph's bonds that are broken in the geometry,
-            but near the cutoff.
-        borderline_extra_bonds: The geometry's bonds that the graph doesn't have,
-            near the cutoff.
-        fragments: The geometry's fragments, as sorted atom tuples ordered by their
-            lowest atom, if it has more than the graph; else empty.
+        fragments: The connected pieces of the graph with those differences made, as
+            sorted atom tuples ordered by their lowest atom, if it has more than the
+            graph; else empty.
+        distant_reacting_bonds: A reaction graph's breaking and forming bonds whose
+            atoms are too far apart to interact. Empty for a species graph.
     """
 
     missing_bonds: tuple[AtomPair, ...]
     extra_bonds: tuple[AtomPair, ...]
-    borderline_missing_bonds: tuple[AtomPair, ...]
-    borderline_extra_bonds: tuple[AtomPair, ...]
     fragments: tuple[tuple[int, ...], ...]
+    distant_reacting_bonds: tuple[AtomPair, ...]
 
     def __bool__(self) -> bool:
-        """True if the graph and the geometry disagree anywhere."""
+        """True if the graph and the geometry disagree on any bond."""
         return any(astuple(self))
 
 
 @dataclass(frozen=True)
-class SaddlePointMismatches:
-    """Where a reaction graph and a saddle point disagree (`saddle_point_mismatches`).
+class GeometryMismatches:
+    """Where a graph and its geometry disagree (`geometry_mismatches`).
 
-    Each field is a sorted tuple. It is true when any field is non-empty, like a
-    container, so `not saddle_point_mismatches(gra, geo)` means the check passed.
+    It is true when either part is, like a container, so
+    `not geometry_mismatches(gra, geo)` means they agree.
 
     Attributes:
-        distant_forming_bonds: Forming bonds whose atoms aren't each among the other's
-            nearest non-bonded atoms.
-        unstretched_breaking_bonds: Breaking bonds no longer than a full bond.
-        severed_breaking_bonds: Breaking bonds already broken.
+        connectivity: Where the bonds disagree.
+        stereo: The sites (as `site(ls)` gives them, in site order) of the determined
+            LS whose parity the geometry contradicts.
     """
 
-    distant_forming_bonds: tuple[AtomPair, ...]
-    unstretched_breaking_bonds: tuple[AtomPair, ...]
-    severed_breaking_bonds: tuple[AtomPair, ...]
+    connectivity: ConnectivityMismatches
+    stereo: tuple[int | AtomPair, ...]
 
     def __bool__(self) -> bool:
-        """True if the graph and the saddle point disagree anywhere."""
-        return any(astuple(self))
+        """True if the graph and the geometry disagree anywhere."""
+        return bool(self.connectivity) or bool(self.stereo)
+
+
+def geometry_mismatches(
+    gra: AnyGraph,
+    /,
+    geo: Geometry,
+    *,
+    margin: float = 0.1,
+    reacting_cutoff: float = _REACTING_CUTOFF,
+) -> GeometryMismatches:
+    """Where the graph and the geometry disagree, atom i on atom i.
+
+    Distances are compared as ratios to the covalent-radius sum. Only basic
+    consistency is checked: whether a saddle point is the TS of its graph can't be
+    told from its structure alone.
+
+    **Connectivity.** The geometry's bonds are perceived as `from_geometry` perceives
+    them: below 1.3 times the sum, with valences capped (shortest first). A graph's
+    bond is missing if its ratio is beyond 1.3 + `margin`, and a perceived bond is
+    extra if within 1.3 - `margin`; a bond nearer the cutoff agrees either way. The
+    pieces of the graph with those differences made are reported if there are more of
+    them than the graph has.
+
+    A reaction graph's geometry is its saddle point's. Its other bonds are compared as
+    above, and the breaking and forming bonds count as bonds for the pieces (so a
+    saddle point splits only where another bond is severed). A breaking or forming
+    bond is reported only if its ratio is beyond `reacting_cutoff`. An end point is
+    checked on its side: `geometry_mismatches(products(ts), geo)`.
+
+    **Stereo.** Each determined LS's parity is read with `from_geometry`'s readers, and
+    on a reaction graph each determined `ts` slot too, on its listed neighbours. An LS
+    the coordinates don't decide (a flat centre, a double bond twisted by about 90°) is
+    not a mismatch, and neither is an undetermined LS.
+
+    >>> from protomol import embed, examples, from_smiles, reactants
+    >>> gra = examples.species()
+    >>> bool(geometry_mismatches(gra, embed(gra)))
+    False
+    >>> geometry_mismatches(gra, embed(from_smiles(r"C[C@H](O)/C=C/C"))).stereo
+    (1,)
+    >>> ts = examples.abstraction_ts()  # C0-H3 breaks, O2-H3 forms
+    >>> geo = embed(reactants(ts))  # a minimum: the OH set 3 A away
+    >>> geometry_mismatches(ts, geo).connectivity.distant_reacting_bonds
+    ((2, 3),)
+
+    Raises:
+        GraphError: If the geometry's symbols differ from the graph's.
+        NotImplementedError: For an LS kind the readers don't read (only
+            `Tetrahedral`, `TrigonalBipyramidal`, `PlanarBond` and `AtropBond` are
+            read).
+    """
+    _check_symbols(gra, geo)
+    return GeometryMismatches(
+        connectivity=_connectivity_mismatches(
+            gra, geo, margin=margin, reacting_cutoff=reacting_cutoff
+        ),
+        stereo=_stereo_mismatches(gra, geo),
+    )
 
 
 def with_measured_parities[G: AnyGraph](
@@ -127,117 +184,49 @@ def with_measured_parities[G: AnyGraph](
     return with_stereo(gra, *corrections), changed
 
 
-def connectivity_changes(
-    gra: MolGraph | StereoMolGraph, /, geo: Geometry, *, margin: float = 0.1
-) -> ConnectivityChanges:
-    """The bonds a species graph and its geometry disagree on.
-
-    The geometry's bonds are perceived as `from_geometry` perceives them: below 1.3
-    times the covalent-radius sum, with valences capped. A missing bond is clear beyond
-    1.3 + `margin` times the sum, and an extra bond within 1.3 - `margin` times it; the
-    rest are borderline, including a graph's bond the valence cap drops. The
-    geometry's fragments are reported when it has more than the graph.
-
-    >>> from protomol import embed, examples
-    >>> gra = examples.species()
-    >>> connectivity_changes(gra, embed(gra))  # doctest: +NORMALIZE_WHITESPACE
-    ConnectivityChanges(missing_bonds=(), extra_bonds=(), borderline_missing_bonds=(),
-                        borderline_extra_bonds=(), fragments=())
-
-    Raises:
-        TypeError: For a reaction graph (see `saddle_point_mismatches`).
-        GraphError: If the geometry's symbols differ from the graph's.
-    """
-    if not isinstance(gra, MolGraph | StereoMolGraph):
-        msg = (
-            "connectivity_changes takes a species graph (MolGraph or StereoMolGraph),"
-            f" not {type(gra).__name__}"
-        )
-        raise TypeError(msg)
-    _check_symbols(gra, geo)
-    graph_bonds = set(gra.bonds)
-    geo_bonds = set(_perceived_bonds(geo))
+def _connectivity_mismatches(
+    gra: AnyGraph, geo: Geometry, *, margin: float, reacting_cutoff: float
+) -> ConnectivityMismatches:
+    """The connectivity part of `geometry_mismatches`."""
+    changing: set[AtomPair] = (
+        {*gra.breaking, *gra.forming}
+        if isinstance(gra, ReactionGraph | StereoReactionGraph)
+        else set()
+    )
+    graph_bonds = set(gra.bonds) - changing
+    geo_bonds = set(_perceived_bonds(geo)) - changing
     ratios = _radius_ratios(geo)
-    missing = sorted(graph_bonds - geo_bonds)
-    extra = sorted(geo_bonds - graph_bonds)
-    clear_missing = [b for b in missing if ratios[b] > _BOND_CUTOFF + margin]
-    clear_extra = [b for b in extra if ratios[b] < _BOND_CUTOFF - margin]
+    missing = {b for b in graph_bonds - geo_bonds if ratios[b] > _BOND_CUTOFF + margin}
+    extra = {b for b in geo_bonds - graph_bonds if ratios[b] < _BOND_CUTOFF - margin}
     natoms = len(gra.symbols)
-    graph_fragments = _fragments(natoms, graph_bonds)
-    geo_fragments = _fragments(natoms, geo_bonds)
-    return ConnectivityChanges(
-        missing_bonds=tuple(clear_missing),
-        extra_bonds=tuple(clear_extra),
-        borderline_missing_bonds=tuple(b for b in missing if b not in clear_missing),
-        borderline_extra_bonds=tuple(b for b in extra if b not in clear_extra),
-        fragments=geo_fragments if len(geo_fragments) > len(graph_fragments) else (),
+    graph_pieces = _fragments(natoms, graph_bonds | changing)
+    pieces = _fragments(natoms, (graph_bonds - missing) | extra | changing)
+    return ConnectivityMismatches(
+        missing_bonds=tuple(sorted(missing)),
+        extra_bonds=tuple(sorted(extra)),
+        fragments=pieces if len(pieces) > len(graph_pieces) else (),
+        distant_reacting_bonds=tuple(
+            b for b in sorted(changing) if ratios[b] > reacting_cutoff
+        ),
     )
 
 
-def saddle_point_mismatches(
-    gra: ReactionGraph | StereoReactionGraph,
-    /,
-    geo: Geometry,
-    *,
-    nearest_margin: float = 0.2,
-    reacting_range: tuple[float, float] = _REACTING_RANGE,
-) -> SaddlePointMismatches:
-    """Where a saddle point's geometry and its reaction graph's bond changes disagree.
-
-    Distances are compared as ratios to the covalent-radius sum, atom i on atom i.
-
-    - Each forming bond's atoms must each be among the other's nearest non-bonded
-      atoms: no atom more than 2 bonds away on the reactant side (`bonds` without
-      `forming`, so a breaking bond still counts) may be closer than the partner's
-      ratio divided by 1 + `nearest_margin`.
-    - Each breaking bond must be stretched but not severed: its ratio within
-      `reacting_range`, by default the range `geometry_mismatches` uses (a full bond is
-      up to about 1.03 times the sum).
-
-    Only the bond changes are checked: compare the other bonds and the stereo with
-    `geometry_mismatches`.
-
-    >>> from protomol import embed, examples, reactants
-    >>> ts = examples.abstraction_ts()  # C0-H3 breaks, O2-H3 forms
-    >>> geo = embed(reactants(ts))  # a minimum: H3 still on C0, the O anywhere
-    >>> saddle_point_mismatches(ts, geo).unstretched_breaking_bonds
-    ((0, 3),)
-
-    Raises:
-        TypeError: For a species graph (see `connectivity_changes`).
-        GraphError: If the geometry's symbols differ from the graph's.
-    """
-    if not isinstance(gra, ReactionGraph | StereoReactionGraph):
-        msg = (
-            "saddle_point_mismatches takes a reaction graph (ReactionGraph or"
-            f" StereoReactionGraph), not {type(gra).__name__}"
-        )
-        raise TypeError(msg)
-    _check_symbols(gra, geo)
-    ratios = _radius_ratios(geo)
-    nbrs: dict[int, set[int]] = {i: set() for i in range(len(gra.symbols))}
-    for i, j in set(gra.bonds) - set(gra.forming):
-        nbrs[i].add(j)
-        nbrs[j].add(i)
-
-    def among_nearest(i: int, j: int) -> bool:
-        near = {i} | nbrs[i] | {n2 for n1 in nbrs[i] for n2 in nbrs[n1]}
-        others = [k for k in range(len(gra.symbols)) if k not in near]
-        closest = min((ratios[i, k] for k in others), default=np.inf)
-        return ratios[i, j] <= (1 + nearest_margin) * closest
-
-    lo, hi = reacting_range
-    return SaddlePointMismatches(
-        distant_forming_bonds=tuple(
-            (i, j)
-            for i, j in sorted(gra.forming)
-            if not (among_nearest(i, j) and among_nearest(j, i))
-        ),
-        unstretched_breaking_bonds=tuple(
-            b for b in sorted(gra.breaking) if ratios[b] < lo
-        ),
-        severed_breaking_bonds=tuple(b for b in sorted(gra.breaking) if ratios[b] > hi),
-    )
+def _stereo_mismatches(gra: AnyGraph, geo: Geometry) -> tuple[int | AtomPair, ...]:
+    """The stereo part of `geometry_mismatches`."""
+    if not isinstance(gra, StereoMolGraph | StereoReactionGraph):
+        return ()
+    xyz = np.asarray(geo.coordinates, dtype=np.float64)
+    lss: list[Stereo] = [*gra.atom_stereo, *gra.bond_stereo]
+    if isinstance(gra, StereoReactionGraph):
+        lss.extend(c.ts for c in gra.stereo_changes if c.ts is not None)
+    sites: list[int | AtomPair] = []
+    for ls in sorted(lss, key=lambda ls: _site_key(site(ls))):
+        if ls.parity is None:
+            continue
+        measured = _ls_from_coords(ls, xyz)
+        if measured.parity is not None and measured != ls:
+            sites.append(site(ls))
+    return tuple(sites)
 
 
 def _fragments(natoms: int, bonds: set[AtomPair]) -> tuple[tuple[int, ...], ...]:
