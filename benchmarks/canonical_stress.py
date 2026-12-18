@@ -12,7 +12,8 @@ first, with or without `--sample`, to make the RGD1 geometries.
 
 Species: every RGD1 `molN` in `RandP_smiles.txt` (SMILES; geometry from stage 1, when its
 log parsed and has NImag = 0) and every record of the stjohn SDF (SMILES field and
-coordinates, charge and spin from the SMILES). Nothing is unpacked.
+coordinates, charge and spin from the SMILES). Nothing is unpacked. The spin is given
+high-spin, the number of radical electrons, which `from_smiles` no longer infers.
 
 Per species (a time cap of `--cap` seconds on each phase, every exception recorded):
   1. `canonical_json` unchanged under `--relabels` random relabellings (the SMILES graph,
@@ -247,6 +248,16 @@ def inchis(smiles: str) -> dict[str, Any]:
     return out
 
 
+def high_spin(smiles: str) -> int | None:
+    """The spin of the SMILES's radicals, high-spin: from_smiles needs one for [CH2]."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None  # from_smiles reports the parse error
+    return sum(atom.GetNumRadicalElectrons() for atom in mol.GetAtoms())
+
+
 def classify(gs: Any, gg: Any, determined: bool) -> str:
     """Why `from_smiles` and `from_geometry` differ: the first matching category."""
     import protomol as pm
@@ -285,7 +296,7 @@ def check_species(spec: dict[str, Any], relabels: int, cap: int) -> dict[str, An
     t = time.perf_counter()
     try:
         with capped(cap):
-            gs = pm.from_smiles(spec["smiles"])
+            gs = pm.from_smiles(spec["smiles"], spin=high_spin(spec["smiles"]))
         row["n_atoms"] = len(gs.symbols)
         row["charge"], row["spin"] = gs.charge, gs.spin
         row["smiles_determined"] = pm.is_determined(gs)

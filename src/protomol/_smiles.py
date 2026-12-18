@@ -13,7 +13,6 @@ import networkx as nx
 from rdkit import Chem
 
 from ._backend import from_smg, to_smg
-from ._lewis import _fragments_as_drawn
 from ._model import GraphError
 from ._reaction import reaction_graph, relabel
 from ._stereo import (
@@ -30,7 +29,15 @@ from ._types import (
     Fragment,
     StereoMolGraph,
     StereoReactionGraph,
+    _assign_spins,
+    _coupled_totals,
+    _given_spin_fits,
+    _local_bonds,
+    _local_valence_spins,
     _nx,
+    _Piece,
+    _side_assignments,
+    _SpinSide,
     neighbors,
     remove_stereo,
     stereo_at,
@@ -64,7 +71,11 @@ _TETRAHEDRAL_TAGS = {
 
 
 def from_smiles(
-    smiles: str, charge: int | None = None, spin: int | None = None
+    smiles: str,
+    *,
+    charge: int | None = None,
+    spin: int | None = None,
+    fragment_spins: Sequence[int] | None = None,
 ) -> StereoMolGraph:
     r"""The stereo graph of a SMILES, with every atom explicit (stereomol's index rule).
 
@@ -87,26 +98,36 @@ def from_smiles(
 
     Args:
         smiles: A species SMILES; may have several fragments ("CC.[OH]"), each read
-            as drawn: its formal charges sum to its charge, and its radical
-            electrons (RDKit's count: maximal pairing, then Hund's rule per atom:
-            [CH2] and [O] → 2; O=O → 0) are its spin. The one fragment of a connected
-            SMILES takes `spin`, if given (singlet [CH2]).
+            as drawn: its formal charges sum to its charge, and its u radical
+            electrons (RDKit's count: [CH3] → 1, [CH2] and [O] → 2, O=O → 0) are its
+            unused valence, not its spin. It allows u, u - 2, ... down to 0 or 1
+            (ADR 0001).
         charge: Checked against the sum of formal charges; default: that sum.
-        spin: 2S, the multiplicity minus one; checked against the fragment spins.
-            Default: the one total the fragment spins can couple to; if there are
-            several (`[CH3].[CH3]`: 0 or 2), give it.
+        spin: 2S, the multiplicity minus one, one the drawing allows (O=O: 0; draw
+            [O][O] for triplet O2). The fragment and total spins are filled in when
+            exactly one assignment fits it and `fragment_spins`: `[CH2]` (0 or 2)
+            and `[CH3].[CH3]` (0 or 2) need `spin`.
+        fragment_spins: One spin per fragment, in SMILES order, each one its
+            fragment's drawing allows, where the total doesn't settle them
+            (`[CH2].[CH2]` with spin 2). A ring-closure digit across a "." joins two
+            pieces into one fragment.
 
     Raises:
         GraphError: For an unparsable SMILES, a reaction SMILES (use
             `from_reaction_smiles`, or `ts_graphs` for unmapped sides), a
-            charge that differs from the formal charges, a spin of the wrong parity
-            or one the fragment spins can't couple to, or no `spin` where they can
-            couple to several.
+            charge that differs from the formal charges, `fragment_spins` not one
+            per fragment, or a `spin` or fragment spin the radicals don't allow (if
+            the bonds without orders would, it says to draw the unpaired electrons),
+            or none or several assignments that fit.
     """
     if ">" in smiles:
         msg = f"{smiles!r} is a reaction SMILES; use `from_reaction_smiles`"
         raise GraphError(msg)
-    return _perceive(Chem.AddHs(_parse(smiles)), smiles, charge=charge, spin=spin)
+    mol = Chem.AddHs(_parse(smiles))
+    formal_charge = _formal_charge(mol, smiles, charge)
+    side = _drawn_side(mol, fragment_spins, "the graph's ", "fragment_spins")
+    spin, (fragments,) = _assign_drawn_spins([side], spin, [(mol, smiles)])
+    return _from_rdkit_mol(mol, charge=formal_charge, spin=spin, fragments=fragments)
 
 
 def from_reaction_smiles(
@@ -154,11 +175,19 @@ def from_reaction_smiles(
         msg = f"The two sides of {smiles!r} have different map numbers"
         raise GraphError(msg)
     if spin is None:
+        # Stopgap until reaction graphs have fragments (protomol#22)
         spin = min(_radical_electrons(rmol), _radical_electrons(pmol))
-    rgra, pgra = (
-        relabel(_perceive(mol, side, charge=charge, spin=spin), _argsort(maps))
-        for mol, side, maps in ((rmol, rsmi, rmap), (pmol, psmi, pmap))
-    )
+    graphs = []
+    for mol, side, side_maps, name in (
+        (rmol, rsmi, rmap, "reactant"),
+        (pmol, psmi, pmap, "product"),
+    ):
+        formal_charge = _formal_charge(mol, side, charge)
+        drawn = _drawn_side(mol, None, f"the {name} side's ", "spin")
+        _, (fragments,) = _assign_drawn_spins([drawn], spin, [(mol, side)])
+        gra = _from_rdkit_mol(mol, charge=formal_charge, spin=spin, fragments=fragments)
+        graphs.append(relabel(gra, _argsort(side_maps)))
+    rgra, pgra = graphs
     return _with_ts_slot(reaction_graph(rgra, pgra))
 
 
@@ -208,10 +237,12 @@ def _keep_bond_directions(
         bond.SetIntProp(_DIRECTION_BEGIN, begin)
 
 
-def _perceive(
-    mol: Chem.Mol, smiles: str, *, charge: int | None, spin: int | None
-) -> StereoMolGraph:
-    """`from_smiles`'s graph of `mol` (with explicit H), after its charge check."""
+def _formal_charge(mol: Chem.Mol, smiles: str, charge: int | None) -> int:
+    """The sum of `mol`'s formal charges, which a given `charge` must be.
+
+    Raises:
+        GraphError: If `charge` is given and differs.
+    """
     formal_charge = sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
     if charge is not None and charge != formal_charge:
         msg = (
@@ -219,8 +250,108 @@ def _perceive(
             f"({formal_charge})"
         )
         raise GraphError(msg)
-    fragments = _fragments_as_drawn(mol, spin)
-    return _from_rdkit_mol(mol, charge=formal_charge, spin=spin, fragments=fragments)
+    return formal_charge
+
+
+def _drawn_side(
+    mol: Chem.Mol, fragment_spins: Sequence[int] | None, whose: str, hint: str
+) -> _SpinSide:
+    """A molecule's fragments as drawn, for `_assign_spins` (ADR 0001).
+
+    Each fragment's charge is the sum of its formal charges. Its u radical electrons
+    are its unused valence, not its spin: it allows u, u - 2, ... down to 0 or 1.
+    `fragment_spins`, if given, are the spins, one per fragment by lowest atom.
+
+    Raises:
+        GraphError: If `fragment_spins` doesn't have one spin per fragment.
+    """
+    pieces = Chem.GetMolFrags(mol)
+    if fragment_spins is not None and len(fragment_spins) != len(pieces):
+        msg = (
+            f"{len(fragment_spins)} fragment spins given for {len(pieces)} "
+            f"fragments, {[list(atoms) for atoms in pieces]}"
+        )
+        raise GraphError(msg)
+    given = fragment_spins if fragment_spins is not None else [None] * len(pieces)
+    rd_atoms = list(mol.GetAtoms())
+    drawn = []
+    for atoms, piece_spin in zip(pieces, given, strict=True):
+        u = sum(rd_atoms[i].GetNumRadicalElectrons() for i in atoms)
+        charge = sum(rd_atoms[i].GetFormalCharge() for i in atoms)
+        drawn.append(
+            _Piece(
+                atoms=tuple(atoms),
+                charge=charge,
+                allows=range(u % 2, u + 1, 2),
+                any_spin=False,
+                given=piece_spin,
+            )
+        )
+    return _SpinSide(drawn, whose, "drawn radicals allow", hint)
+
+
+def _assign_drawn_spins(
+    sides: Sequence[_SpinSide],
+    spin: int | None,
+    drawings: Sequence[tuple[Chem.Mol, str]],
+) -> tuple[int, list[tuple[Fragment, ...]]]:
+    """`_assign_spins` for sides as drawn, raising `GraphError`.
+
+    `drawings` are each side's molecule and SMILES. A given spin that its drawing
+    doesn't allow but its connectivity would says to draw the unpaired electrons.
+    """
+    try:
+        return _assign_spins(sides, spin)
+    except ValueError as err:
+        msg = _undrawn_spin(sides, spin, drawings) or str(err)
+        raise GraphError(msg) from err
+
+
+def _undrawn_spin(
+    sides: Sequence[_SpinSide],
+    spin: int | None,
+    drawings: Sequence[tuple[Chem.Mol, str]],
+) -> str | None:
+    """Why a given spin doesn't fit, if its drawing lacks it but the bonds allow it.
+
+    A given fragment spin is checked first, as `_assign_spins` does, then the total.
+    None if the given spins don't fit the connectivity either, or if none misfits.
+    """
+    fix = "draw the unpaired electrons"
+    conn_sides = []
+    for side, (mol, _) in zip(sides, drawings, strict=True):
+        conn_side = _connectivity_side(mol, side)
+        for piece, conn_piece in zip(side.pieces, conn_side.pieces, strict=True):
+            if not _given_spin_fits(piece):
+                if not _given_spin_fits(conn_piece):
+                    return None
+                return (
+                    f"Fragment {piece.atoms} is drawn with spins "
+                    f"{list(piece.allows)}, not {piece.given}; {fix}"
+                )
+        conn_sides.append(conn_side)
+    if spin is None:
+        return None
+    drawn_totals = [_coupled_totals(_side_assignments(side)) for side in sides]
+    conn_totals = [_coupled_totals(_side_assignments(side)) for side in conn_sides]
+    if not all(spin in totals for totals in conn_totals):
+        return None
+    for (_, smiles), totals in zip(drawings, drawn_totals, strict=True):
+        if spin not in totals:
+            return f"`{smiles}` is drawn with spins {totals}, not {spin}; {fix}"
+    return None
+
+
+def _connectivity_side(mol: Chem.Mol, side: _SpinSide) -> _SpinSide:
+    """The side with the spins its bonds without orders allow, as its JSON would."""
+    bonds = [(bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()) for bond in mol.GetBonds()]
+    pieces = []
+    for piece in side.pieces:
+        symbols = [mol.GetAtomWithIdx(i).GetSymbol() for i in piece.atoms]
+        local_bonds = _local_bonds(piece.atoms, bonds)
+        spins, _ = _local_valence_spins(symbols, local_bonds, piece.charge)
+        pieces.append(piece._replace(allows=spins))
+    return side._replace(pieces=pieces)
 
 
 def _radical_electrons(mol: Chem.Mol) -> int:

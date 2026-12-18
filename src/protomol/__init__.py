@@ -32,6 +32,7 @@ from ._flex import (
     symmetry_number,
     umbrellas,
 )
+from ._fragments import combine, split
 from ._geometry import (
     GeometryMismatches,
     embed,
@@ -110,6 +111,7 @@ __all__ = [
     "canonical_enantiomer",
     "canonical_form",
     "canonical_json",
+    "combine",
     "connectivity_changes",
     "deduplicate",
     "display",
@@ -139,6 +141,7 @@ __all__ = [
     "rotors",
     "saddle_point_mismatches",
     "site",
+    "split",
     "stereo_at",
     "stereoisomers",
     "symmetry_number",

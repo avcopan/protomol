@@ -325,6 +325,14 @@ def test_low_t_plain(case: Case) -> None:
     assert pm.low_t(low) == low
 
 
+def test_low_t_solves_each_fragment_alone() -> None:
+    """Singlet CH2OH + CH3 is two radicals: no C=O+ planar bond (ADR 0001)."""
+    gra = pm.from_smiles("[CH2]O.[CH3]", spin=0)
+    low = pm.low_t(pm.without_stereo(gra))
+    assert pm.stereo_at(low, (0, 1)) is None
+    assert low == gra
+
+
 def test_low_t_drops_and_adds() -> None:
     """A dropped site loses its LS; an added one is undetermined; parities are kept."""
     gra = pm.from_smiles("C[C@H](O)C[C]=CC")  # an alkenyl radical: no bond LS

@@ -140,6 +140,44 @@ def test_no_lewis_structure() -> None:
         pm.from_geometry(geo)
 
 
+def test_from_geometry_reads_each_piece_as_a_connected_graph() -> None:
+    """A CH3···O2 geometry's pieces are neutral, with the spins their valence allows.
+
+    With spin 3, CH3 is 1 and O2 2; with spin 1, O2 could be 0 or 2, so the fragments
+    must be given (ADR 0001).
+    """
+    quartet = pm.from_smiles("[CH3].[O][O]", spin=3)
+    assert pm.from_geometry(pm.embed(quartet)) == quartet
+    gra = pm.from_smiles("[CH3].[O][O]", fragment_spins=[1, 2], spin=1)
+    geo = pm.embed(gra)
+    with pytest.raises(pm.GraphError, match="give `fragments`"):
+        pm.from_geometry(geo)
+    assert pm.from_geometry(geo, fragments=gra.fragments) == gra
+
+
+def test_from_geometry_checks_the_fragments_against_the_geometry() -> None:
+    """Fragments that aren't the perceived pieces, or don't give the totals, raise."""
+    gra = pm.from_smiles("[CH3].[O][O]", fragment_spins=[1, 2], spin=1)
+    geo = pm.embed(gra)
+    ch3, o2 = gra.fragments
+    moved = pm.Fragment(atoms=[*ch3.atoms, 1], charge=0, spin=1)
+    with pytest.raises(pm.GraphError, match="connected pieces"):
+        pm.from_geometry(
+            geo, fragments=[moved, pm.Fragment(atoms=[2], charge=0, spin=2)]
+        )
+    ion = pm.Fragment(atoms=o2.atoms, charge=-1, spin=1)
+    with pytest.raises(pm.GraphError, match="charge"):
+        pm.from_geometry(geo, fragments=[ch3, ion])
+
+
+def test_from_geometry_solves_each_fragment_alone() -> None:
+    """Singlet CH2OH + CH3 from a geometry is two radicals: no C=O+ planar bond."""
+    gra = pm.from_smiles("[CH2]O.[CH3]", spin=0)
+    back = pm.from_geometry(pm.embed(gra), fragments=gra.fragments)
+    assert pm.stereo_at(back, (0, 1)) is None
+    assert back == gra
+
+
 # embed
 
 
@@ -162,7 +200,7 @@ def test_embed_round_trip(name: str, gra: pm.StereoMolGraph) -> None:
     geo = pm.embed(gra)
     assert geo.symbols == list(gra.symbols), name
     assert (geo.charge, geo.spin) == (gra.charge, gra.spin)
-    back = pm.from_geometry(geo)
+    back = pm.from_geometry(geo, fragments=gra.fragments)
     assert back == gra
     assert pm.canonical_json(back) == pm.canonical_json(gra)
 
@@ -188,7 +226,7 @@ def test_embed_from_geometry_graphs(smiles: str) -> None:
 def test_embed_fragments_apart() -> None:
     """Fragments are embedded apart, so no bond is perceived between them."""
     gra = pm.from_smiles("CC.[OH]")
-    assert pm.from_geometry(pm.embed(gra)) == gra
+    assert pm.from_geometry(pm.embed(gra), fragments=gra.fragments) == gra
 
 
 def test_embed_reproducible() -> None:
@@ -211,7 +249,7 @@ def test_embed_rejects() -> None:
     with pytest.raises(TypeError, match="MolGraph or a StereoMolGraph"):
         pm.embed(pm.examples.abstraction_ts())  # ty: ignore[invalid-argument-type]
     with pytest.raises(pm.GraphError, match="No Lewis structure"):
-        pm.embed(pm.MolGraph(symbols=["C"], bonds=[]))
+        pm.embed(pm.MolGraph(symbols=["C"], bonds=[], spin=0))
 
 
 AGREE = pm.GeometryMismatches(
@@ -222,9 +260,9 @@ AGREE = pm.GeometryMismatches(
 @pytest.mark.parametrize("smiles", DETERMINED)
 def test_geometry_mismatches_agree(smiles: str) -> None:
     """A graph agrees with its own embedding and with a geometry it was read from."""
-    gra = pm.from_smiles(smiles)
-    assert pm.geometry_mismatches(gra, pm.embed(gra)) == AGREE
     geo = ag.from_smiles(smiles)
+    gra = pm.from_smiles(smiles, spin=geo.spin)
+    assert pm.geometry_mismatches(gra, pm.embed(gra)) == AGREE
     assert pm.geometry_mismatches(pm.from_geometry(geo), geo) == AGREE
 
 
@@ -266,7 +304,7 @@ def test_geometry_mismatches_bool() -> None:
 
 def test_geometry_mismatches_bonds() -> None:
     """A wrong bond is missing (in the graph only) and extra (in the geometry only)."""
-    gra = pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)])
+    gra = pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)], spin=0)
     geo = pm.embed(pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)]))
     result = pm.geometry_mismatches(gra, geo)
     assert result.missing_bonds == ((1, 2),)

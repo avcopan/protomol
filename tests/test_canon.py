@@ -155,7 +155,7 @@ def test_fragment_order_does_not_count_in_the_canonical_json() -> None:
 
 def test_charge_and_spin_are_kept() -> None:
     """Charge and spin carry over to the canonical graph."""
-    gra = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)], charge=-1)
+    gra = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)], charge=-1, spin=0)
     canonical, _ = pm.canonical_form(gra)
     assert (canonical.charge, canonical.spin) == (-1, 0)
 

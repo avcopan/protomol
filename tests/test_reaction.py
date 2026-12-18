@@ -124,7 +124,7 @@ def test_relabel_inverse(gra: Any) -> None:  # noqa: ANN401 (any graph type)
 
 def test_relabel_direction_matches_atom_map() -> None:
     """Atom k of the result is atom atom_map[k] of the input (the 11-20 meeting)."""
-    gra = pm.MolGraph(symbols=["O", "H", "C"], bonds=[(0, 1), (0, 2)])
+    gra = pm.MolGraph(symbols=["O", "H", "C"], bonds=[(0, 1), (0, 2)], spin=1)
     new = pm.relabel(gra, [2, 0, 1])
     assert new.symbols == ("C", "O", "H")
     assert new.bonds == ((0, 1), (1, 2))

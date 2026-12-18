@@ -139,7 +139,7 @@ def _h_pair_at(ratio: float) -> ag.Geometry:
             {"borderline_extra_bonds": ((0, 1),)},
         ),
         (
-            pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)]),
+            pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)], spin=0),
             pm.embed(pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)])),
             0.1,
             {"missing_bonds": ((1, 2),), "extra_bonds": ((0, 2),)},

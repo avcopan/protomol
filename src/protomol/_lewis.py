@@ -3,7 +3,9 @@
 A graph carries no bond orders; code that needs a Lewis structure (`embed` now,
 `display` later) gets one here. The interim method is autogeom's integer-program solver
 (`autogeom.rd.from_connectivity`), which takes the charge and spin into account, so
-radicals work; stereomol M2.4 replaces it.
+radicals work; stereomol M2.4 replaces it. Each fragment is solved alone, with its own
+charge and spin, so electrons never move between fragments (ADR 0001); a replacement
+keeps this.
 """
 
 from collections.abc import Sequence
@@ -27,25 +29,55 @@ from ._types import (
 def _lewis(gra: MolGraph | StereoMolGraph) -> Chem.Mol:
     """A Lewis structure of `gra`: an RDKit molecule in its atom order, H explicit.
 
+    Each fragment is solved alone, with its own charge and spin, so electrons never
+    move between fragments (ADR 0001).
+
     >>> from protomol import from_smiles
     >>> mol = _lewis(from_smiles("C=C[CH2]"))  # allyl: one of its two structures
     >>> sorted(b.GetBondTypeAsDouble() for b in mol.GetBonds())[-2:]
     [1.0, 2.0]
     >>> sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
     1
+    >>> mol = _lewis(from_smiles("[CH2]O.[CH3]", spin=0))  # two radicals, not C=[OH+]
+    >>> [a.GetNumRadicalElectrons() for a in mol.GetAtoms()][:3]
+    [1, 0, 1]
 
     Raises:
-        GraphError: If no Lewis structure fits the bonds, charge and spin.
+        GraphError: If no Lewis structure fits a fragment's bonds, charge and spin.
     """
-    return _lewis_from_fields(gra.symbols, gra.bonds, charge=gra.charge, spin=gra.spin)
+    return _lewis_from_fields(gra.symbols, gra.bonds, gra.fragments)
 
 
 def _lewis_from_fields(
-    symbols: Sequence[str], bonds: Sequence[AtomPair], *, charge: int, spin: int
+    symbols: Sequence[str], bonds: Sequence[AtomPair], fragments: Sequence[Fragment]
 ) -> Chem.Mol:
     """`_lewis` of the graph with these fields, without building it.
 
-    For a side of a reaction graph, which has no fragments yet (protomol#22).
+    For a side of a reaction graph, with its stopgap fragments (`_stopgap_fragments`).
+
+    Raises:
+        GraphError: If no Lewis structure fits a fragment's bonds, charge and spin.
+    """
+    combined = Chem.Mol()
+    order: list[int] = []  # the atoms of `combined`, as atoms of the graph
+    for fragment in fragments:
+        local = {atom: k for k, atom in enumerate(fragment.atoms)}
+        piece = _solved(
+            [symbols[i] for i in fragment.atoms],
+            [(local[i], local[j]) for i, j in bonds if i in local],
+            charge=fragment.charge,
+            spin=fragment.spin,
+        )
+        combined = Chem.CombineMols(combined, piece)
+        order.extend(fragment.atoms)
+    position = {atom: k for k, atom in enumerate(order)}
+    return Chem.RenumberAtoms(combined, [position[i] for i in range(len(symbols))])
+
+
+def _solved(
+    symbols: Sequence[str], bonds: Sequence[AtomPair], *, charge: int, spin: int
+) -> Chem.Mol:
+    """Autogeom's Lewis structure of one fragment with its charge and spin.
 
     Raises:
         GraphError: If no Lewis structure fits the bonds, charge and spin.
@@ -56,15 +88,15 @@ def _lewis_from_fields(
         raise GraphError(str(err)) from err
 
 
-def _fragments_as_drawn(mol: Chem.Mol, spin: int | None) -> tuple[Fragment, ...]:
+def _fragments_as_drawn(mol: Chem.Mol, spin: int) -> tuple[Fragment, ...]:
     """The fragments of an RDKit molecule with explicit H, as its Lewis structure has.
 
     Each fragment's charge is the sum of its formal charges and its spin the number of
     its radical electrons. The one fragment of a connected molecule instead takes
-    `spin`, if given, as its spin (singlet [CH2] has two radical electrons).
+    `spin` as its spin (singlet [CH2] has two radical electrons).
     """
     pieces = Chem.GetMolFrags(mol)
-    if len(pieces) == 1 and spin is not None:
+    if len(pieces) == 1:
         (atoms,) = pieces
         charge = sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
         return (Fragment(atoms=atoms, charge=charge, spin=spin),)
@@ -82,13 +114,13 @@ def _fragments_as_drawn(mol: Chem.Mol, spin: int | None) -> tuple[Fragment, ...]
 def _stopgap_fragments(
     symbols: Sequence[str], bonds: Sequence[AtomPair], *, charge: int, spin: int
 ) -> tuple[Fragment, ...]:
-    """Guessed fragments, for a graph built from a source without them.
+    """Guessed fragments, for a side of a reaction graph, which has only the totals.
 
-    A reaction graph's side and a geometry have only the totals until protomol#21 and
-    #22 give them fragments and remove this; ADR 0001 rules the guess out. A connected
-    graph needs none. Otherwise each piece is neutral with its lowest spin if those
-    give the totals (singlet CH3 + CH2OH stays two radicals), and else as a Lewis
-    structure of the whole graph has it (I⁻ + CH3Br, triplet CH3 + O2).
+    Until reaction graphs have fragments (protomol#22) and this goes; ADR 0001 rules
+    the guess out. A connected side has one, with the totals. Otherwise each piece is
+    neutral with its lowest spin if those give the totals (singlet CH3 + CH2OH stays
+    two radicals), and else as a Lewis structure of the whole side has it (I⁻ + CH3Br,
+    triplet CH3 + O2).
 
     Raises:
         GraphError: If neither gives the totals and no Lewis structure fits.
@@ -104,5 +136,4 @@ def _stopgap_fragments(
     )
     if charge == 0 and spin in _coupled_spins([f.spin for f in neutral]):
         return neutral
-    lewis = _lewis_from_fields(symbols, bonds, charge=charge, spin=spin)
-    return _fragments_as_drawn(lewis, spin=spin)
+    return _fragments_as_drawn(_solved(symbols, bonds, charge=charge, spin=spin), spin)

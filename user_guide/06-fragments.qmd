@@ -4,7 +4,7 @@ title: Several molecules
 
 ::: {.callout-note}
 Partly planned (`docs/adr/0001-fragments.md`, protomol#11): fragments on molecule graphs
-are live; splitting and combining (protomol#20), `from_geometry` (#21) and reaction
+are live, with splitting and combining (protomol#20) and `from_geometry` (#21); reaction
 graphs (#22) are to come. A plain code block shows the interface to build.
 :::
 
@@ -34,7 +34,7 @@ in the order of their lowest atoms. A connected graph has one.
 
 ```python
 >>> import protomol as pm
->>> g = pm.from_smiles("[CH3].[O][O]", spin=1)
+>>> g = pm.from_smiles("[CH3].[O][O]", fragment_spins=[1, 2], spin=1)  # triplet O2
 >>> g.charge, g.spin
 (0, 1)
 >>> g.fragments
@@ -59,10 +59,15 @@ graph's fragments can never disagree with its bonds:
 ...         pm.Fragment(atoms=[2], charge=0, spin=1),
 ...     ],
 ... )
->>> pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1)], spin=2)
+>>> pm.MolGraph(
+...     symbols=["O", "H", "H"],
+...     bonds=[(0, 1)],
+...     spin=2,
+...     fragments=[pm.Fragment(atoms=[0, 1, 2], charge=0, spin=2)],
+... )
 Traceback (most recent call last):
 ...
-protomol.GraphError: The graph has 2 fragments, [(0, 1), (2,)]; give `fragments`
+protomol.GraphError: The fragments' atoms [(0, 1, 2)] must be the connected pieces [(0, 1), (2,)]
 
 ```
 
@@ -73,45 +78,146 @@ order in the whole; `fragments[k].atoms` maps graph k back. `combine` joins conn
 the atoms of each following those of the one before:
 
 ```python
-ch3, o2 = pm.split(g)
-ch3 == pm.from_smiles("[CH3]")            # True
+>>> ch3, o2 = pm.split(g)
+>>> ch3 == pm.from_smiles("[CH3]")
+True
+>>> h = pm.combine(ch3, o2, spin=1)
+>>> [f.atoms for f in h.fragments]
+[(0, 1, 2, 3), (4, 5)]
+>>> pm.isomorphism(h, g) is not None  # g, with its atoms renumbered
+True
 
-h = pm.combine(ch3, o2, spin=1)
-[f.atoms for f in h.fragments]            # [(0, 1, 2, 3), (4, 5)]
-pm.isomorphism(h, g) is not None          # True: g, with its atoms renumbered
-pm.combine(ch3, o2, spin=0)               # GraphError: spins 1 and 2 couple to 1 or 3, not 0
 ```
 
-## Nothing is guessed
-
-The fragments' charges and spins come only from a source that has them: the caller, a SMILES
-as drawn (formal charges, and each fragment's radicals as its spin), or the graphs given to
-`combine`. The total spin is inferred only when one value is possible:
+The fragment spins, 1 and 2, couple to 1 or 3, so `spin` must be one of those:
 
 ```python
->>> pm.from_smiles("[O].[H][H]").spin
+>>> pm.combine(ch3, o2, spin=0)
+Traceback (most recent call last):
+...
+protomol.GraphError: Spin 0 has the wrong parity for 25 electrons
+>>> pm.combine(ch3, o2, spin=5)
+Traceback (most recent call last):
+...
+protomol.GraphError: The graph's fragment spins 1 and 2 couple to [1, 3], not 5
+
+```
+
+## A piece is read as a connected graph would be
+
+What is assumed of a connected graph is assumed of each piece of a disconnected one, no more
+and no less. Its charge defaults to 0, and its spin is never defaulted: each piece allows the
+spins of its *unused valence* u, the valence its atoms have left after the bonds (their
+lowest standard valences), summed. It allows u, u − 2, … down to 0 or 1, since two of those
+electrons can always pair, as a π bond, a lone pair or an open-shell singlet. A charged
+piece, or one with an atom bonded beyond its lowest valence, allows any spin, since its u
+depends on where the charge sits. The fragments and the total spin are filled in when exactly
+one assignment fits everything given, and otherwise construction raises.
+
+So CH3 (u = 1) is a doublet, but CH2 (u = 2) could be 0 or 2 and needs `spin`:
+
+```python
+>>> pm.MolGraph(symbols=["C", "H", "H", "H"], bonds=[(0, 1), (0, 2), (0, 3)]).spin
+1
+>>> pm.MolGraph(symbols=["C", "H", "H"], bonds=[(0, 1), (0, 2)])
+Traceback (most recent call last):
+...
+protomol.GraphError: The graph's unused valence allows spins [0, 2]; give `spin`
+
+```
+
+A disconnected graph without `fragments` is read the same way, piece by piece. OH + H can
+only be 1 and 1, so the graph above needs no `fragments`; with a total of 2, O + H2 can only
+be 2 and 0:
+
+```python
+>>> pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1)], spin=2) == oh_h
+True
+>>> o_h2 = pm.MolGraph(symbols=["O", "H", "H"], bonds=[(1, 2)], spin=2)
+>>> [f.spin for f in o_h2.fragments]
+[2, 0]
+
+```
+
+Where more than one assignment fits, the caller gives `fragments`. CH3 + O2 with a total of
+1 could have a singlet or a triplet O2, and a charge on two pieces could sit on either:
+
+```python
+>>> ch3_o2 = {"symbols": list("CHHHOO"), "bonds": [(0, 1), (0, 2), (0, 3), (4, 5)]}
+>>> pm.MolGraph(**ch3_o2, spin=1)
+Traceback (most recent call last):
+...
+protomol.GraphError: With spin 1, the graph's fragments [(0, 1, 2, 3), (4, 5)] could have spins (1, 0), (1, 2); give `fragments`
+>>> pm.MolGraph(**ch3_o2, spin=3).fragments
+(Fragment(atoms=(0, 1, 2, 3), charge=0, spin=1),
+ Fragment(atoms=(4, 5), charge=0, spin=2))
+>>> pm.MolGraph(**ch3_o2, charge=1, spin=0)
+Traceback (most recent call last):
+...
+protomol.GraphError: The graph has 2 pieces, [(0, 1, 2, 3), (4, 5)], so which carries charge 1 isn't fixed; give `fragments`
+
+```
+
+A SMILES adds bond orders and formal charges, and its drawn radicals are each fragment's u,
+not its spin: `[CH3]` allows 1, `[CH2]` and `[O]` 0 or 2, and `O=O`, drawn closed-shell, 0.
+A spin you give, total or per fragment, must be one the drawing allows too, so triplet O2 is
+drawn `[O][O]`; only the constructors, `from_geometry` and the JSON, which have no bond
+orders, go by the connectivity.
+
+```python
+>>> pm.from_smiles("[CH2]")
+Traceback (most recent call last):
+...
+protomol.GraphError: The graph's drawn radicals allow spins [0, 2]; give `spin`
+>>> pm.from_smiles("O=O", spin=2)
+Traceback (most recent call last):
+...
+protomol.GraphError: `O=O` is drawn with spins [0], not 2; draw the unpaired electrons
+>>> pm.from_smiles("[O][O]", spin=2).spin
 2
+>>> pm.from_smiles("[O].[H][H]", spin=2).fragments
+(Fragment(atoms=(0,), charge=0, spin=2),
+ Fragment(atoms=(1, 2), charge=0, spin=0))
 >>> pm.from_smiles("[CH3].[CH3]")
 Traceback (most recent call last):
 ...
-protomol.GraphError: Fragment spins 1 and 1 couple to 0 or 2; give `spin`
+protomol.GraphError: The graph's drawn radicals allow spins [0, 2]; give `spin`
 
 ```
 
-and `combine` (protomol#20) follows the same rule:
+Where the total doesn't settle each fragment, `fragment_spins` gives one spin per fragment in
+SMILES order, each one its fragment allows, as `g` above does for CH3 + triplet O2:
 
 ```python
-pm.combine(pm.from_smiles("[O]"), pm.from_smiles("[H][H]")).spin   # 2, the only choice
+>>> pm.from_smiles("[CH2].[CH2]", spin=2)
+Traceback (most recent call last):
+...
+protomol.GraphError: With spin 2, the graph's fragments [(0, 2, 3), (1, 4, 5)] could have spins (0, 2), (2, 0), (2, 2); give `fragment_spins`
+>>> pm.from_smiles("[CH2].[CH2]", fragment_spins=[2, 0], spin=2).spin
+2
+
 ```
 
-A geometry has only the totals, so a geometry of several molecules needs its fragments.
-Neutral, lowest-spin fragments would be a guess (a CH3···O2 complex would get singlet O2):
+`combine` takes its fragments from the graphs given, and fills in the total the same way:
 
 ```python
-geo = pm.embed(g)                         # CH3 and O2, with charge 0 and spin 1
+>>> pm.combine(pm.from_smiles("[O]", spin=2), pm.from_smiles("[H][H]")).spin
+2
 
-pm.from_geometry(geo)                     # GraphError: 2 fragments; give them
-pm.from_geometry(geo, fragments=g.fragments) == g     # True
+```
+
+A geometry has only the totals, and its pieces are read the same way: the CH3···O2 geometry
+of `g`, with a total of 1, needs its fragments:
+
+```python
+>>> geo = pm.embed(g)  # CH3 and O2, with charge 0 and spin 1
+>>> pm.from_geometry(geo)
+Traceback (most recent call last):
+...
+protomol.GraphError: With spin 1, the graph's fragments [(0, 3, 4, 5), (1, 2)] could have spins (1, 0), (1, 2); give `fragments`
+>>> pm.from_geometry(geo, fragments=g.fragments) == g
+True
+
 ```
 
 Lewis structures, and the stereo sites read from them, are found one fragment at a time,
@@ -126,23 +232,30 @@ change a fragment's charge or spin with no bond change, as in an electron transf
 `reactants` and `products` give each side as one graph in the TS's atom order:
 
 ```python
-rct = pm.combine(pm.from_smiles("[O]"), pm.from_smiles("[H][H]"))       # spin 2
+rct = pm.from_smiles("[O].[H][H]", spin=2)
 prd = pm.combine(pm.from_smiles("[OH]"), pm.from_smiles("[H]"), spin=2)
 (ts,) = pm.ts_graphs(rct, prd)
 
 ts.spin                                   # 2
 pm.reactants(ts) == rct                   # True: the TS is in the reactants' atom order
-[f.spin for f in pm.reactants(ts).fragments]   # [2, 0]: O, H2
-[f.spin for f in pm.products(ts).fragments]    # [1, 1]: OH, H
+[f.spin for f in ts.reactant_fragments]   # [2, 0]: O, H2
+[f.spin for f in ts.product_fragments]    # [1, 1]: OH, H
 ```
 
-Where a reaction's spin isn't given, it is the value both sides can couple to, if there is
-only one:
+A side without fragments is read piece by piece, and the fragments and the spin are filled
+in when exactly one assignment fits both sides, since they share the spin. Bare CH3 + CH3 →
+C2H6 allows 0 or 2 on one side and 0 on the other, so 0; a reaction SMILES is read the same
+way, so CH3 + HO2 → CH3O + OH, which allows 0 or 2 on both sides, needs `spin`:
 
 ```python
-pm.from_reaction_smiles("[O:1].[H:2][H:3]>>[O:1][H:2].[H:3]").spin    # 2
+ch3_ch3 = pm.ReactionGraph(
+    symbols=list("CHHHCHHH"),
+    bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
+    forming=[(0, 4)],
+)
+ch3_ch3.spin, [f.spin for f in ch3_ch3.reactant_fragments]   # (0, [1, 1])
 pm.from_reaction_smiles("[CH3:1].[O:2][OH:3]>>[CH3:1][O:2].[OH:3]")
-# GraphError: both sides couple to 0 or 2; give spin
+# GraphError: both sides allow spins [0, 2]; give `spin`
 ```
 
 ## Identity
@@ -163,7 +276,7 @@ True
 
 ```
 
-For reaction graphs (protomol#22):
+So will a reaction graph's `reactant_fragments` and `product_fragments` (protomol#22):
 
 ```python
 ethane = pm.from_smiles("CC")

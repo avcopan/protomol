@@ -11,16 +11,16 @@ parities from a geometry, a species' or a saddle point's (P96, P97).
 
 import itertools
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import overload
+from typing import Any, overload
 
 import numpy as np
-from autogeom import Geometry, adjacency_matrix, rd
-from autogeom.exc import GeometryConversionError
+from autogeom import Geometry, adjacency_matrix
 from rdkit import Chem
 from rdkit.Chem import rdDistGeom
 
-from ._lewis import _lewis, _stopgap_fragments
+from ._lewis import _lewis
 from ._model import GraphError
 from ._smiles import _from_rdkit_mol
 from ._stereo import (
@@ -36,6 +36,7 @@ from ._ts import _ts_sites, _ts_slot, _undetermined
 from ._types import (
     AnyGraph,
     AtomPair,
+    Fragment,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -68,21 +69,24 @@ _FLIP_TAG = {
 }
 
 
-def from_geometry(geo: Geometry) -> StereoMolGraph:
+def from_geometry(
+    geo: Geometry, *, fragments: Sequence[Fragment] | None = None
+) -> StereoMolGraph:
     """The stereo graph of a geometry, keeping its atom order.
 
     Bonds come from covalent radii (`autogeom.adjacency_matrix`, with valences capped),
-    and a Lewis structure from autogeom's solver, with the geometry's charge and spin.
-    The LS sites are the ones `from_smiles` would give for that structure (the low-T
-    approximation), and every site's parity is read from the coordinates, trivial sites
-    included, so the graph describes this geometry atom for atom. A site whose
-    coordinates don't decide it (a flat centre, a double bond twisted by about 90°)
-    stays undetermined.
+    and a Lewis structure from autogeom's solver, one fragment at a time with its own
+    charge and spin. The LS sites are the ones `from_smiles` would give for that
+    structure (the low-T approximation), and every site's parity is read from the
+    coordinates, trivial sites included, so the graph describes this geometry atom for
+    atom. A site whose coordinates don't decide it (a flat centre, a double bond
+    twisted by about 90°) stays undetermined.
 
-    Until `from_geometry` takes `fragments` (protomol#21), a geometry of several
-    molecules gets guessed ones: neutral pieces with their lowest spins if those give
-    the totals (so a doublet CH3···O2 gets singlet O2), else as the Lewis structure of
-    the whole has them.
+    A geometry has only the totals. Without `fragments`, each perceived piece is read
+    as a connected graph would be (ADR 0001): neutral, with the spins its unused
+    valence allows, and the fragments are filled in when exactly one assignment fits
+    the geometry's spin. A CH3···O2 complex with spin 3 is CH3 1 and O2 2; with spin 1,
+    O2 could be 0 or 2, so it needs `fragments`.
 
     >>> import autogeom
     >>> geo = autogeom.Geometry(
@@ -94,17 +98,32 @@ def from_geometry(geo: Geometry) -> StereoMolGraph:
     >>> from_geometry(geo).bonds
     ((0, 1), (0, 2))
 
+    Args:
+        geo: The geometry, with its total charge and spin.
+        fragments: One `Fragment` per perceived connected piece, checked against the
+            pieces and the geometry's totals.
+
     Raises:
-        GraphError: If no Lewis structure fits the bonds, charge and spin.
+        GraphError: If `fragments` isn't given and the geometry's charge or spin
+            doesn't fix its pieces' (a charge on several pieces, a spin that several
+            assignments fit), if `fragments` aren't its connected pieces or don't
+            give its charge and spin, or if no Lewis structure fits a fragment.
     """
-    bonds = _perceived_bonds(geo)
-    try:
-        mol = rd.from_connectivity(geo.symbols, bonds, charge=geo.charge, spin=geo.spin)
-    except GeometryConversionError as err:
-        raise GraphError(str(err)) from err
-    # Stopgap until from_geometry takes fragments (protomol#21)
-    fragments = _stopgap_fragments(geo.symbols, bonds, charge=geo.charge, spin=geo.spin)
-    gra = _from_rdkit_mol(mol, charge=geo.charge, spin=geo.spin, fragments=fragments)
+    data: dict[str, Any] = {
+        "symbols": geo.symbols,
+        "bonds": _perceived_bonds(geo),
+        "charge": geo.charge,
+        "spin": geo.spin,
+    }
+    if fragments is not None:
+        data["fragments"] = fragments
+    checked = MolGraph(**data)
+    gra = _from_rdkit_mol(
+        _lewis(checked),
+        charge=geo.charge,
+        spin=geo.spin,
+        fragments=checked.fragments,
+    )
     return _with_parities_from(gra, np.asarray(geo.coordinates, dtype=np.float64))
 
 

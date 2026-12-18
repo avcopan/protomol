@@ -36,11 +36,13 @@ SN2: dict[str, Any] = {  # I⁻ + CHFClBr → CHFClI + Br⁻: C0, F1, Cl2, Br3, 
 ETHYLENE: dict[str, Any] = {  # C0=C1: H2, H3 on C0 and H4, H5 on C1
     "symbols": list("CCHHHH"),
     "bonds": [(0, 1), (0, 2), (0, 3), (1, 4), (1, 5)],
+    "spin": 0,
 }
 PLANAR = pm.PlanarBond(atoms=(2, 3, 0, 1, 4, 5), parity=0)
 ALLENE: dict[str, Any] = {  # CH2=C=CH2: C0=C1=C2, H3 and H4 on C0, H5 and H6 on C2
     "symbols": list("CCCHHHH"),
     "bonds": [(0, 1), (1, 2), (0, 3), (0, 4), (2, 5), (2, 6)],
+    "spin": 0,
 }
 ALLENE_LS = pm.AtropBond(atoms=(3, 4, 0, 2, 5, 6), parity=1, chain=(1,))
 
@@ -58,9 +60,9 @@ def test_fields_in_order() -> None:
     assert list(pm.MolGraph.model_fields) == [*shared, "fragments"]
     assert list(pm.StereoMolGraph.model_fields) == [
         *shared,
-        "fragments",
         "atom_stereo",
         "bond_stereo",
+        "fragments",
     ]
     assert list(pm.ReactionGraph.model_fields) == [*shared, "breaking", "forming"]
     assert list(pm.StereoReactionGraph.model_fields) == [
@@ -83,7 +85,7 @@ def test_connected_graph_defaults_to_one_fragment_with_the_totals(
     cls: type[pm.MolGraph | pm.StereoMolGraph],
 ) -> None:
     """A connected graph without `fragments` has one, with its charge and spin."""
-    oh = cls(symbols=["O", "H"], bonds=[(0, 1)], charge=-1)
+    oh = cls(symbols=["O", "H"], bonds=[(0, 1)], charge=-1, spin=0)
     assert oh.fragments == (pm.Fragment(atoms=(0, 1), charge=-1, spin=0),)
     assert cls(symbols=[], bonds=[]).fragments == ()
 
@@ -117,7 +119,7 @@ def test_spin_is_inferred_only_when_one_total_is_possible() -> None:
         fragments=[_fragment([0], spin=2), _fragment([1, 2])],
     )
     assert o_h2.spin == 2
-    with pytest.raises(pm.GraphError, match="couple to 0 or 2; give `spin`"):
+    with pytest.raises(pm.GraphError, match=r"couple to \[0, 2\]; give `spin`"):
         pm.MolGraph(
             symbols=list("CHHHCHHH"),
             bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
@@ -126,6 +128,22 @@ def test_spin_is_inferred_only_when_one_total_is_possible() -> None:
                 _fragment([4, 5, 6, 7], spin=1),
             ],
         )
+
+
+@pytest.mark.parametrize("spin", [1, 3])
+def test_mol_graph_fragment_spins_couple_to_totals_of_their_parity(spin: int) -> None:
+    """Three doublets (CH3 + H + CH3) couple to 1 or 3, never 0: a doublet is left."""
+    g = pm.MolGraph(
+        symbols=list("CHHHHCHHH"),
+        bonds=[(0, 1), (0, 2), (0, 3), (5, 6), (5, 7), (5, 8)],
+        spin=spin,
+        fragments=[
+            _fragment([0, 1, 2, 3], spin=1),
+            _fragment([4], spin=1),
+            _fragment([5, 6, 7, 8], spin=1),
+        ],
+    )
+    assert g.spin == spin
 
 
 def test_charge_is_the_sum_of_the_fragment_charges() -> None:
@@ -145,8 +163,6 @@ def test_charge_is_the_sum_of_the_fragment_charges() -> None:
 @pytest.mark.parametrize(
     ("fields", "match"),
     [
-        ({}, "2 fragments.*give `fragments`"),
-        ({"spin": 1}, "2 fragments.*give `fragments`"),
         (  # O4 and O5 in different fragments
             {"fragments": [_fragment([0, 1, 2, 3, 4], spin=1), _fragment([5], spin=0)]},
             "must be the connected pieces",
@@ -181,7 +197,7 @@ def test_charge_is_the_sum_of_the_fragment_charges() -> None:
                     _fragment([4, 5], spin=2),
                 ],
             },
-            "couple to 1 or 3, not 5",
+            r"couple to \[1, 3\], not 5",
         ),
         (
             {"fragments": [_fragment([0, 1, 2, 3], spin=1), _fragment([4, 5, 6])]},
@@ -234,6 +250,7 @@ def test_constructor_sorts_bonds_and_stereo() -> None:
     g = pm.StereoMolGraph(
         symbols=list("CCFHFH"),
         bonds=[(5, 1), (4, 1), (3, 0), (2, 0), (1, 0)],
+        spin=0,
         atom_stereo=[
             pm.Tetrahedral(atoms=(1, 0, 4, 5, None)),
             pm.Tetrahedral(atoms=(0, None, 3, 1, 2)),
@@ -298,8 +315,10 @@ def test_constructor_errors_are_graph_errors_with_only_the_messages() -> None:
     names its field. The ValidationError is kept as the cause.
     """
     with pytest.raises(pm.GraphError) as info:
-        pm.MolGraph(symbols=["H"], bonds=[], spin=0)
-    assert str(info.value) == "Spin 0 has the wrong parity for 1 electrons"
+        pm.MolGraph(symbols=["O", "O"], bonds=[(0, 1)])
+    assert (
+        str(info.value) == "The graph's unused valence allows spins [0, 2]; give `spin`"
+    )
     assert isinstance(info.value.__cause__, ValidationError)
     with pytest.raises(pm.GraphError) as info:
         pm.MolGraph(symbols=["Q"], bonds=[(0, 0)], spin="x")
@@ -310,23 +329,108 @@ def test_constructor_errors_are_graph_errors_with_only_the_messages() -> None:
     ]
 
 
+def _bare(symbols: str, bonds: list[tuple[int, int]], **fields: Any) -> dict[str, Any]:  # noqa: ANN401
+    return {"symbols": _symbols(symbols), "bonds": bonds, **fields}
+
+
+CH3 = _bare("CHHH", [(0, 1), (0, 2), (0, 3)])
+ETHANE = _bare("CCHHHHHH", [(0, 1), (0, 2), (0, 3), (0, 4), (1, 5), (1, 6), (1, 7)])
+
+
 @pytest.mark.parametrize("cls", TYPES)
-def test_charge_defaults_to_zero_and_spin_to_lowest(cls: type[AnyGraph]) -> None:
-    """The default spin is the lowest the electron count allows (P35)."""
-    h2 = cls(symbols=["H", "H"], bonds=[(0, 1)])
-    assert (h2.charge, h2.spin) == (0, 0)
-    ch3: dict[str, Any] = {"symbols": list("CHHH"), "bonds": [(0, 1), (0, 2), (0, 3)]}
-    assert cls(**ch3).spin == 1
-    assert cls(**ch3, charge=1).spin == 0
-    assert cls(symbols=[], bonds=[]).spin == 0
+@pytest.mark.parametrize(
+    ("fields", "spin"),
+    [(ETHANE, 0), (CH3, 1), (_bare("", []), 0)],
+)
+def test_constructors_infer_the_spin_when_the_unused_valence_allows_one(
+    cls: type[AnyGraph], fields: dict[str, Any], spin: int
+) -> None:
+    """Without `spin`, an unused valence of 0 or 1 is the spin (ADR 0001)."""
+    assert cls(**fields).spin == spin
+
+
+@pytest.mark.parametrize("cls", MOL_TYPES)
+@pytest.mark.parametrize(
+    "fields",
+    [
+        _bare("OO", [(0, 1)]),
+        _bare("CHH", [(0, 1), (0, 2)]),
+        _bare("CCHHHH", [(0, 1), (0, 2), (0, 3), (1, 4), (1, 5)]),
+        {**CH3, "charge": 1},  # u depends on where the charge is
+        _bare("SFFF", [(0, 1), (0, 2), (0, 3)]),  # S beyond its lowest valence
+    ],
+    ids=["O-O", "CH2", "ethylene", "CH3+", "SF3"],
+)
+def test_spin_is_required_unless_one_value_is_possible(
+    cls: type[AnyGraph], fields: dict[str, Any]
+) -> None:
+    """An unused valence of 2 or more, a charge or a hypervalent atom needs `spin`."""
+    with pytest.raises(pm.GraphError, match="give `spin`"):
+        cls(**fields)
+
+
+@pytest.mark.parametrize("cls", MOL_TYPES)
+@pytest.mark.parametrize(
+    ("fields", "spins"),
+    [
+        (_bare("OHH", [(1, 2)], spin=2), [2, 0]),
+        ({**CH3_O2, "spin": 3}, [1, 2]),
+        (_bare("CHHHH", [(0, 1), (0, 2), (0, 3)]), [1, 1]),  # CH3 + H: spin 0 or 2
+    ],
+    ids=["O+H2", "CH3+O2", "CH3+H"],
+)
+def test_pieces_without_fragments_get_the_one_assignment_that_fits(
+    cls: type[pm.MolGraph | pm.StereoMolGraph],
+    fields: dict[str, Any],
+    spins: list[int],
+) -> None:
+    """Each piece is neutral and allows the spins of its unused valence (ADR 0001).
+
+    The fragments are filled in when one assignment fits the total: O (0 or 2) + H2
+    (0) with spin 2, CH3 (1) + O2 (0 or 2) with spin 3; CH3 + H are 1 and 1 whatever
+    the total, but the total itself is still needed.
+    """
+    if "spin" not in fields:
+        with pytest.raises(pm.GraphError, match=r"\[0, 2\]; give `spin`"):
+            cls(**fields)
+        fields = {**fields, "spin": 0}
+    gra = cls(**fields)
+    assert [(f.charge, f.spin) for f in gra.fragments] == [(0, s) for s in spins]
+
+
+@pytest.mark.parametrize(
+    ("fields", "match"),
+    [
+        ({}, r"\[1, 3\]; give `spin`"),
+        ({"spin": 1}, "With spin 1.*give `fragments`"),
+        ({"charge": 1, "spin": 2}, "charge 1.*give `fragments`"),
+        ({"spin": 5}, r"allows spins \[1, 3\], not 5"),
+    ],
+    ids=["no-spin", "O2-0-or-2", "charged", "too-high"],
+)
+def test_pieces_without_fragments_raise_unless_one_assignment_fits(
+    fields: dict[str, Any], match: str
+) -> None:
+    """CH3 + O2 without fragments raises unless the spin fixes them (ADR 0001).
+
+    It allows totals 1 and 3; with 1, O2 could be 0 or 2; a charge's piece isn't fixed;
+    5 is beyond what the pieces allow.
+    """
+    with pytest.raises(pm.GraphError, match=match):
+        pm.MolGraph(**CH3_O2, **fields)
 
 
 def test_spin_is_validated() -> None:
-    """CH3 with spin 0 fails; spin 1 and 3 are valid; negative is invalid."""
+    """A spin of the wrong parity, above the unused valence, or negative is invalid.
+
+    CH3 with spin 0 or 3 fails; O-O allows 0 and 2.
+    """
     ch3: dict[str, Any] = {"symbols": list("CHHH"), "bonds": [(0, 1), (0, 2), (0, 3)]}
     with pytest.raises(pm.GraphError, match="parity"):
         pm.MolGraph(**ch3, spin=0)
-    assert pm.MolGraph(**ch3, spin=3).spin == 3
+    with pytest.raises(pm.GraphError, match=r"allows spins \[1\], not 3"):
+        pm.MolGraph(**ch3, spin=3)
+    assert pm.MolGraph(symbols=["O", "O"], bonds=[(0, 1)], spin=2).spin == 2
     with pytest.raises(pm.GraphError, match="greater than or equal to 0"):
         pm.MolGraph(symbols=["H", "H"], bonds=[(0, 1)], spin=-2)
 

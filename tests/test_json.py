@@ -58,12 +58,14 @@ def test_bytes_independent_of_insertion_order() -> None:
     g1 = pm.StereoMolGraph(
         symbols=list("CCFHFH"),
         bonds=[(0, 1), (0, 2), (0, 3), (1, 4), (1, 5)],
+        spin=0,
         atom_stereo=[pm.Tetrahedral(atoms=(0, 1, 2, 3, None))],
         bond_stereo=[pm.PlanarBond(atoms=(2, 3, 0, 1, 5, 4), parity=0)],
     )
     g2 = pm.StereoMolGraph(
         symbols=list("CCFHFH"),
         bonds=[(5, 1), (4, 1), (3, 0), (2, 0), (1, 0)],
+        spin=0,
         atom_stereo=[pm.Tetrahedral(atoms=(0, None, 3, 1, 2))],
         bond_stereo=[pm.PlanarBond(atoms=(4, 5, 1, 0, 3, 2), parity=0)],
     )
@@ -108,6 +110,7 @@ def test_json_form() -> None:
     mol = pm.StereoMolGraph(
         symbols=["C", "C"],
         bonds=[(0, 1)],
+        spin=0,
         bond_stereo=[pm.PlanarBond(atoms=(None, None, 0, 1, None, None))],
     )
     assert json.loads(pm.to_json(mol))["bond_stereo"] == [
@@ -170,8 +173,18 @@ def test_fragments_round_trip() -> None:
     assert pm.from_json(pm.to_json(gra)) == gra
 
 
-def test_disconnected_json_without_fragments_raises() -> None:
-    """JSON from before fragments can't say a disconnected graph's fragments."""
-    old = '{"type":"MolGraph","symbols":["H","H"],"bonds":[],"charge":0,"spin":0}'
+def test_disconnected_json_without_fragments_reads_as_pieces() -> None:
+    """JSON from before fragments reads only where the pieces' spins are fixed.
+
+    H + H with spin 0 has fragments 1 and 1; CH3 + O2 with spin 1 could have O2 0 or 2.
+    """
+    h_h = '{"type":"MolGraph","symbols":["H","H"],"bonds":[],"charge":0,"spin":0}'
+    gra = pm.from_json(h_h)
+    assert isinstance(gra, pm.MolGraph)
+    assert [f.spin for f in gra.fragments] == [1, 1]
+    ch3_o2 = (
+        '{"type":"MolGraph","symbols":["C","H","H","H","O","O"],'
+        '"bonds":[[0,1],[0,2],[0,3],[4,5]],"charge":0,"spin":1}'
+    )
     with pytest.raises(pm.GraphError, match="give `fragments`"):
-        pm.from_json(old)
+        pm.from_json(ch3_o2)

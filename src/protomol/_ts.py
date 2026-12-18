@@ -12,7 +12,7 @@ import warnings
 
 import numpy as np
 
-from ._lewis import _lewis_from_fields
+from ._lewis import _lewis_from_fields, _stopgap_fragments
 from ._stereo import (
     AtropBond,
     OInt,
@@ -412,7 +412,8 @@ def _triple_bonds(
     Cached: the structure depends on the constitution alone, and `low_t`'s P94 test
     asks for a side's structure once per configuration of the other sites.
     """
-    mol = _lewis_from_fields(symbols, bonds, charge=charge, spin=spin)
+    fragments = _stopgap_fragments(symbols, bonds, charge=charge, spin=spin)
+    mol = _lewis_from_fields(symbols, bonds, fragments)
     return frozenset(
         (i, j)
         for i, j in bonds

@@ -20,6 +20,15 @@ def test_public_names_report_protomol_as_their_module() -> None:
             assert obj.__module__ == "protomol", name
 
 
+def test_reader_options_are_keyword_only() -> None:
+    """`from_smiles` and `from_geometry` take their options by keyword only."""
+    with pytest.raises(TypeError, match="positional"):
+        pm.from_smiles("[H][H]", 0)  # ty: ignore[too-many-positional-arguments]
+    geo = pm.embed(pm.from_smiles("[H][H]"))
+    with pytest.raises(TypeError, match="positional"):
+        pm.from_geometry(geo, None)  # ty: ignore[too-many-positional-arguments]
+
+
 @pytest.mark.parametrize(
     "cls",
     [

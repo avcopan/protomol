@@ -95,8 +95,8 @@ True
 
 ```
 
-A bond homolysis gives two radicals, whose default spin is the triplet's; give the products
-the reactant's spin for the singlet channel:
+A bond homolysis gives two radicals, which can couple to a singlet or a triplet, so the
+products need a spin; give them the reactant's for the singlet channel:
 
 ```python
 >>> rct = pm.from_smiles("CCO")

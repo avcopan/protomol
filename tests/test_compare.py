@@ -134,11 +134,12 @@ def test_symmetric_twisted_ts_differs_from_its_mirror_image() -> None:
 
 def test_isomorphism_compares_charge_and_spin() -> None:
     """Graphs that differ only in charge or spin are not isomorphic."""
-    anion = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)], charge=-1)
+    anion = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)], charge=-1, spin=0)
     radical = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)])
-    quartet = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)], spin=3)
+    singlet = pm.MolGraph(symbols=["O", "O"], bonds=[(0, 1)], spin=0)
+    triplet = pm.MolGraph(symbols=["O", "O"], bonds=[(0, 1)], spin=2)
     assert pm.isomorphism(anion, radical) is None
-    assert pm.isomorphism(radical, quartet) is None
+    assert pm.isomorphism(singlet, triplet) is None
 
 
 def test_isomorphism_maps_fragments_onto_their_match() -> None:

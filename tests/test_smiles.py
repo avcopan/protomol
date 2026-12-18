@@ -1,6 +1,8 @@
 """Tests for from_smiles."""
 
+import re
 import warnings
+from typing import Any
 
 import pytest
 
@@ -16,8 +18,6 @@ def _undetermined_sites(g: pm.StereoMolGraph) -> list[int | tuple[int, int]]:
     [
         ("C", 0, 0),
         ("[CH3]", 0, 1),
-        ("[CH2]", 0, 2),
-        ("[O]", 0, 2),
         ("O=O", 0, 0),
         ("[OH]", 0, 1),
         ("[NH4+]", 1, 0),
@@ -25,20 +25,43 @@ def _undetermined_sites(g: pm.StereoMolGraph) -> list[int | tuple[int, int]]:
     ],
 )
 def test_default_charge_and_spin(smiles: str, charge: int, spin: int) -> None:
-    """Charge is the formal charges' sum, spin RDKit's radical electrons."""
+    """Charge is the formal charges' sum; spin the one the drawn radicals allow."""
     g = pm.from_smiles(smiles)
     assert (g.charge, g.spin) == (charge, spin)
 
 
-def test_explicit_charge_and_spin() -> None:
-    """An explicit charge or spin is used."""
-    assert pm.from_smiles("O=O", spin=2).spin == 2
+def test_explicit_charge() -> None:
+    """An explicit charge is checked and used."""
     assert pm.from_smiles("[NH4+]", charge=1).charge == 1
 
 
+@pytest.mark.parametrize(
+    ("smiles", "spin", "spins"),
+    [
+        ("[CH2]", 0, [0]),
+        ("[CH2]", 2, [2]),
+        ("[O]", 2, [2]),
+        ("[CH2][CH2]", 0, [0]),
+        ("[CH3].[O][O]", 3, [1, 2]),
+    ],
+)
+def test_drawn_radicals_are_the_unused_valence_not_the_spin(
+    smiles: str, spin: int, spins: list[int]
+) -> None:
+    """A fragment with u drawn radicals allows u, u - 2, ... (ADR 0001).
+
+    So `[CH2]` and `[O]` need `spin`, which then fixes the fragment spins.
+    """
+    if len(spins) == 1:
+        with pytest.raises(pm.GraphError, match=r"allow spins \[0, 2\]; give `spin`"):
+            pm.from_smiles(smiles)
+    g = pm.from_smiles(smiles, spin=spin)
+    assert [f.spin for f in g.fragments] == spins
+
+
 def test_fragments_as_drawn() -> None:
-    """Each fragment has its formal charges and its radical electrons as its spin."""
-    g = pm.from_smiles("[CH3].[O][O]", spin=1)
+    """Each fragment has its formal charges, and the spin its radicals allow."""
+    g = pm.from_smiles("[CH3].[O][O]", spin=3)
     assert g.fragments == (
         pm.Fragment(atoms=(0, 3, 4, 5), charge=0, spin=1),
         pm.Fragment(atoms=(1, 2), charge=0, spin=2),
@@ -48,25 +71,68 @@ def test_fragments_as_drawn() -> None:
     assert (ions.charge, ions.spin) == (0, 0)
 
 
-def test_one_fragment_takes_the_given_spin() -> None:
-    """A connected SMILES's one fragment has the spin given (singlet CH2)."""
-    (fragment,) = pm.from_smiles("[CH2]", spin=0).fragments
-    assert fragment.spin == 0
+@pytest.mark.parametrize(
+    ("smiles", "spins"),
+    [("[CH2].[H][H]", [0, 0]), ("[H][H].[CH2]", [0, 0]), ("[CH3].[O][O]", [1, 0])],
+)
+def test_fragment_spins_override_the_radicals_in_smiles_order(
+    smiles: str, spins: list[int]
+) -> None:
+    """`fragment_spins` gives each fragment's spin, in SMILES order (singlet CH2)."""
+    g = pm.from_smiles(smiles, fragment_spins=spins)
+    assert [f.spin for f in g.fragments] == spins
+    assert g.spin == sum(spins)
+
+
+def test_fragment_spins_leave_the_total_to_be_inferred() -> None:
+    """Two doublets couple to 0 or 2, so `spin` is still required."""
+    with pytest.raises(pm.GraphError, match="give `spin`"):
+        pm.from_smiles("[CH3].[CH3]", fragment_spins=(1, 1))
+    assert pm.from_smiles("[CH3].[CH3]", fragment_spins=(1, 1), spin=2).spin == 2
 
 
 @pytest.mark.parametrize(
     ("smiles", "kwargs", "match"),
     [
-        ("[CH3]", {"spin": 0}, "parity"),
+        ("[CH3]", {"spin": 0}, r"allow spins \[1\], not 0"),
         ("[NH4+]", {"charge": 0}, "formal charges"),
         ("CC.[OH]>>C[CH2].O", {}, "reaction SMILES"),
         ("C(C", {}, "parse"),
+        ("[CH2].[H][H]", {"fragment_spins": [0]}, "1 fragment spins given for 2"),
+        ("C1.C1", {"fragment_spins": [0, 0]}, "2 fragment spins given for 1"),  # ethane
+        ("[CH3]", {"fragment_spins": [3]}, r"radicals allow spins \[1\], not 3"),
+        ("[CH3]", {"spin": 3}, r"drawn radicals allow spins \[1\], not 3"),
+        ("[CH2].[CH2]", {"spin": 2}, "give `fragment_spins`"),
     ],
 )
-def test_bad_smiles_raises(smiles: str, kwargs: dict[str, int], match: str) -> None:
-    """A wrong spin parity or charge, a reaction SMILES, or a bad one: GraphError."""
+def test_bad_smiles_raises(smiles: str, kwargs: dict[str, Any], match: str) -> None:
+    """A spin or charge the SMILES doesn't allow or settle, a reaction SMILES: raise.
+
+    Fragment spins must be one per fragment, each one its radicals allow.
+    """
     with pytest.raises(pm.GraphError, match=match):
         pm.from_smiles(smiles, **kwargs)
+
+
+def test_a_spin_the_drawing_lacks_says_to_draw_it() -> None:
+    """O=O with spin 2 raises, though the bonds allow it: draw [O][O] (ADR 0001)."""
+    match = r"`O=O` is drawn with spins \[0\], not 2; draw the unpaired electrons"
+    with pytest.raises(pm.GraphError, match=match):
+        pm.from_smiles("O=O", spin=2)
+
+
+def test_a_fragment_spin_the_drawing_lacks_says_to_draw_it() -> None:
+    """A fragment spin O=O's bonds allow but its drawing doesn't: draw it (ADR 0001)."""
+    match = r"Fragment \(1, 2\) is drawn with spins \[0\], not 2; draw the unpaired"
+    with pytest.raises(pm.GraphError, match=match):
+        pm.from_smiles("[CH3].O=O", fragment_spins=[1, 2])
+
+
+def test_a_total_no_drawn_assignment_fits_says_to_draw_it() -> None:
+    """No connectivity fallback: [CH3].O=O allows only 1 as drawn (ADR 0001)."""
+    match = r"`\[CH3\]\.O=O` is drawn with spins \[1\], not 3; draw the unpaired"
+    with pytest.raises(pm.GraphError, match=match):
+        pm.from_smiles("[CH3].O=O", spin=3)
 
 
 def test_atoms_in_smiles_order() -> None:
@@ -226,20 +292,34 @@ def test_reaction_smiles_stereo_independent_of_smiles_order() -> None:
     rxn2 = "[Cl:3][C@@:1]([F:2])([Br:4])[H:5].[O:6]" + prd.replace(
         "[H:5][O:6]", "[O:6][H:5]"
     )
-    g1, g2 = pm.from_reaction_smiles(rxn1), pm.from_reaction_smiles(rxn2)
+    g1, g2 = (
+        pm.from_reaction_smiles(rxn1, spin=2),
+        pm.from_reaction_smiles(rxn2, spin=2),
+    )
     assert g1 == g2
-    assert pm.reactants(g1) == pm.from_smiles("[C@](F)(Cl)(Br)[H].[O]")
+    assert pm.reactants(g1) == pm.from_smiles("[C@](F)(Cl)(Br)[H].[O]", spin=2)
     (change,) = g1.stereo_changes
     assert change.reactant is not None
     assert change.reactant.parity is not None
     assert change.ts == change.reactant  # still pyramidal at the TS (P70)
 
 
+ETHYLENE_TWIST = (  # C=C to the twisted C-C diradical
+    "[C:1]([H:2])([H:3])=[C:4]([H:5])[H:6]>>[C:1]([H:2])([H:3])[C:4]([H:5])[H:6]"
+)
+
+
 def test_reaction_smiles_spin_default_is_the_lower_side() -> None:
-    """The default spin is the lower of the sides' radical counts; it can be given."""
-    rxn = "[C:1]([H:2])([H:3])=[C:4]([H:5])[H:6]>>[C:1]([H:2])([H:3])[C:4]([H:5])[H:6]"
-    assert pm.from_reaction_smiles(rxn).spin == 0
-    assert pm.from_reaction_smiles(rxn, spin=2).spin == 2
+    """The default spin is the lower of the sides' radical counts (until #22)."""
+    assert pm.from_reaction_smiles(ETHYLENE_TWIST).spin == 0
+
+
+def test_reaction_smiles_spin_the_drawing_lacks_says_to_draw_it() -> None:
+    """Ethylene drawn C=C can't be given spin 2: draw its radicals (ADR 0001)."""
+    reactants = ETHYLENE_TWIST.split(">>", maxsplit=1)[0]
+    match = f"`{re.escape(reactants)}` is drawn with spins \\[0\\], not 2; draw the"
+    with pytest.raises(pm.GraphError, match=match):
+        pm.from_reaction_smiles(ETHYLENE_TWIST, spin=2)
 
 
 def test_reaction_smiles_charge() -> None:
