@@ -38,12 +38,12 @@ from ._geometry import (
     _tetrahedral_from_coords,
 )
 from ._lewis import _lewis_from_fields
+from ._model import GraphError
 from ._smiles import _has_twin_terminal_groups
 from ._stereo import AtropBond, PlanarBond, Stereo, Tetrahedral
 from ._types import (
     AnyGraph,
     AtomPair,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,

@@ -21,6 +21,7 @@ from rdkit import Chem
 from rdkit.Chem import rdDistGeom
 
 from ._lewis import _lewis, _stopgap_fragments
+from ._model import GraphError
 from ._smiles import _from_rdkit_mol
 from ._stereo import (
     AtropBond,
@@ -35,7 +36,6 @@ from ._ts import _ts_sites, _ts_slot, _undetermined
 from ._types import (
     AnyGraph,
     AtomPair,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,

@@ -49,6 +49,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the totals, else as a Lewis structure of the whole has them (avcopan/protomol#19).
 - `spin` is documented as 2S, the multiplicity minus one, not the number of unpaired
   electrons (avcopan/protomol#19).
+- Public names report `protomol` as their module, so tracebacks and reprs show
+  `protomol.GraphError`, not the private module that defines it (avcopan/protomol#28).
+- The constructors (`MolGraph`, `StereoMolGraph`, `ReactionGraph`,
+  `StereoReactionGraph`, `Fragment`) raise `GraphError` (a `ValueError`), not pydantic's
+  `ValidationError`, with only the messages, one per line, and the `ValidationError` as
+  its cause; a wrong type or a missing field names its field (`spin: Input should be a
+  valid integer`). `from_geometry`, `from_json` and `from_smiles` no longer embed
+  pydantic's "1 validation error for ..." framing in their `GraphError`. Code that
+  catches `ValidationError` from a constructor catches `GraphError` or `ValueError`
+  instead (avcopan/protomol#28).
+- The LS (`Tetrahedral`, `SquarePlanar`, `TrigonalBipyramidal`, `Octahedral`,
+  `PlanarBond`, `AtropBond`), `StereoChange`, `Rotor` and `Umbrella` raise `GraphError`
+  from their constructors too, as the graphs do. Assigning to a field of any of these
+  frozen models still raises pydantic's `ValidationError` (avcopan/protomol#28).
 
 ## [0.0.7] - 2026-12-16
 

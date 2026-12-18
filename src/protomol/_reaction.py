@@ -8,11 +8,11 @@ from collections.abc import Sequence
 from typing import Any, overload
 
 from ._lewis import _stopgap_fragments
+from ._model import GraphError
 from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange
 from ._types import (
     AnyGraph,
     Fragment,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,

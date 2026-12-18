@@ -18,13 +18,13 @@ from networkx.algorithms.isomorphism import GraphMatcher
 from rdkit import Chem
 
 from ._compare import deduplicate, isomorphism
+from ._model import GraphError
 from ._reaction import products as _products
 from ._reaction import reactants as _reactants
 from ._reaction import reaction_graph, relabel, reverse
 from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange, Tetrahedral, isomers
 from ._types import (
     AtomPair,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,

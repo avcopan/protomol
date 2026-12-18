@@ -59,11 +59,10 @@ graph's fragments can never disagree with its bonds:
 ...         pm.Fragment(atoms=[2], charge=0, spin=1),
 ...     ],
 ... )
->>> pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1)], spin=2)  # doctest: +ELLIPSIS
+>>> pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1)], spin=2)
 Traceback (most recent call last):
 ...
-pydantic_core._pydantic_core.ValidationError: 1 validation error for MolGraph
-  Value error, The graph has 2 fragments, [(0, 1), (2,)]; give `fragments` ...
+protomol.GraphError: The graph has 2 fragments, [(0, 1), (2,)]; give `fragments`
 
 ```
 
@@ -92,11 +91,10 @@ as drawn (formal charges, and each fragment's radicals as its spin), or the grap
 ```python
 >>> pm.from_smiles("[O].[H][H]").spin
 2
->>> pm.from_smiles("[CH3].[CH3]")  # doctest: +ELLIPSIS
+>>> pm.from_smiles("[CH3].[CH3]")
 Traceback (most recent call last):
 ...
-protomol._types.GraphError: 1 validation error for StereoMolGraph
-  Value error, Fragment spins 1 and 1 couple to 0 or 2; give `spin` ...
+protomol.GraphError: Fragment spins 1 and 1 couple to 0 or 2; give `spin`
 
 ```
 

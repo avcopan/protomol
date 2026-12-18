@@ -117,7 +117,7 @@ def test_spin_is_inferred_only_when_one_total_is_possible() -> None:
         fragments=[_fragment([0], spin=2), _fragment([1, 2])],
     )
     assert o_h2.spin == 2
-    with pytest.raises(ValidationError, match="couple to 0 or 2; give `spin`"):
+    with pytest.raises(pm.GraphError, match="couple to 0 or 2; give `spin`"):
         pm.MolGraph(
             symbols=list("CHHHCHHH"),
             bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
@@ -191,7 +191,7 @@ def test_charge_is_the_sum_of_the_fragment_charges() -> None:
 )
 def test_bad_fragments_raise(fields: dict[str, Any], match: str) -> None:
     """Fragments must be the connected pieces, with the totals' charge and spin."""
-    with pytest.raises(ValidationError, match=match):
+    with pytest.raises(pm.GraphError, match=match):
         pm.StereoMolGraph(**CH3_O2, **fields)
 
 
@@ -206,7 +206,7 @@ def test_bad_fragments_raise(fields: dict[str, Any], match: str) -> None:
 )
 def test_bad_fragment_raises(fragment: dict[str, Any], match: str) -> None:
     """A fragment has atoms, each once, and gives its charge and spin."""
-    with pytest.raises(ValidationError, match=match):
+    with pytest.raises(pm.GraphError, match=match):
         pm.Fragment(**fragment)
 
 
@@ -214,15 +214,15 @@ def test_bad_fragment_raises(fragment: dict[str, Any], match: str) -> None:
 def test_type_is_the_class_name(cls: type[AnyGraph]) -> None:
     """`type` defaults to the class name, and no other value is accepted (P31)."""
     assert cls(symbols=["H", "H"], bonds=[(0, 1)]).type == cls.__name__
-    with pytest.raises(ValidationError, match="type"):
+    with pytest.raises(pm.GraphError, match="type"):
         cls(type="Graph", symbols=["H", "H"], bonds=[(0, 1)])  # ty: ignore[invalid-argument-type]
 
 
 def test_fields_of_another_type_are_rejected() -> None:
     """extra="forbid": a MolGraph has no `breaking`, a ReactionGraph no stereo."""
-    with pytest.raises(ValidationError, match="breaking"):
+    with pytest.raises(pm.GraphError, match="breaking"):
         pm.MolGraph(**CHIRAL, breaking=[])  # ty: ignore[unknown-argument]
-    with pytest.raises(ValidationError, match="atom_stereo"):
+    with pytest.raises(pm.GraphError, match="atom_stereo"):
         pm.ReactionGraph(**CHIRAL, atom_stereo=[TET])  # ty: ignore[unknown-argument]
 
 
@@ -291,12 +291,23 @@ def test_numpy_input_coerces_to_int() -> None:
     assert type(arrays.charge) is int
 
 
-def test_errors_are_value_errors() -> None:
-    """Constructor errors and GraphError are both ValueError (the portable rule)."""
-    with pytest.raises(ValueError, match="Unknown element"):
-        pm.MolGraph(symbols=["Q"], bonds=[])
-    with pytest.raises(ValueError, match="Invalid JSON"):
-        pm.from_json("not json")
+def test_constructor_errors_are_graph_errors_with_only_the_messages() -> None:
+    """A constructor raises GraphError with the messages alone, one per line.
+
+    No pydantic framing ("1 validation error for ...", "Value error, "); a type error
+    names its field. The ValidationError is kept as the cause.
+    """
+    with pytest.raises(pm.GraphError) as info:
+        pm.MolGraph(symbols=["H"], bonds=[], spin=0)
+    assert str(info.value) == "Spin 0 has the wrong parity for 1 electrons"
+    assert isinstance(info.value.__cause__, ValidationError)
+    with pytest.raises(pm.GraphError) as info:
+        pm.MolGraph(symbols=["Q"], bonds=[(0, 0)], spin="x")
+    assert str(info.value).splitlines() == [
+        "Unknown element symbols: ['Q']",
+        "The bond (0, 0) joins an atom to itself",
+        "spin: Input should be a valid integer, unable to parse string as an integer",
+    ]
 
 
 @pytest.mark.parametrize("cls", TYPES)
@@ -313,20 +324,20 @@ def test_charge_defaults_to_zero_and_spin_to_lowest(cls: type[AnyGraph]) -> None
 def test_spin_is_validated() -> None:
     """CH3 with spin 0 fails; spin 1 and 3 are valid; negative is invalid."""
     ch3: dict[str, Any] = {"symbols": list("CHHH"), "bonds": [(0, 1), (0, 2), (0, 3)]}
-    with pytest.raises(ValidationError, match="parity"):
+    with pytest.raises(pm.GraphError, match="parity"):
         pm.MolGraph(**ch3, spin=0)
     assert pm.MolGraph(**ch3, spin=3).spin == 3
-    with pytest.raises(ValidationError, match="greater than or equal to 0"):
+    with pytest.raises(pm.GraphError, match="greater than or equal to 0"):
         pm.MolGraph(symbols=["H", "H"], bonds=[(0, 1)], spin=-2)
 
 
 def test_symbols_must_be_elements() -> None:
     """An unknown symbol, a bare string or a non-string fails."""
-    with pytest.raises(ValidationError, match="Unknown element"):
+    with pytest.raises(pm.GraphError, match="Unknown element"):
         pm.MolGraph(symbols=["H", "Q"], bonds=[(0, 1)])
-    with pytest.raises(ValidationError, match="tuple"):
+    with pytest.raises(pm.GraphError, match="tuple"):
         pm.MolGraph(symbols="Cl", bonds=[])
-    with pytest.raises(ValidationError, match="string"):
+    with pytest.raises(pm.GraphError, match="string"):
         pm.MolGraph(symbols=["H", 1], bonds=[(0, 1)])  # ty: ignore[invalid-argument-type]
 
 
@@ -343,7 +354,7 @@ def test_symbols_must_be_elements() -> None:
 )
 def test_bad_bonds_raise(bonds: list[tuple[int, int]], match: str) -> None:
     """A bond is a pair of ints joining two different atoms of the graph, once."""
-    with pytest.raises(ValidationError, match=match):
+    with pytest.raises(pm.GraphError, match=match):
         pm.MolGraph(symbols=["H", "H", "H"], bonds=bonds, spin=1)
 
 
@@ -356,13 +367,13 @@ def test_breaking_and_forming_are_subsets_of_bonds() -> None:
         forming=[(2, 1)],
     )
     assert (g.bonds, g.breaking, g.forming) == (((0, 1), (1, 2)), ((0, 1),), ((1, 2),))
-    with pytest.raises(ValidationError, match="must be in `bonds`"):
+    with pytest.raises(pm.GraphError, match="must be in `bonds`"):
         pm.ReactionGraph(symbols=["H", "H"], bonds=[], breaking=[(0, 1)])
-    with pytest.raises(ValidationError, match="both breaking and forming"):
+    with pytest.raises(pm.GraphError, match="both breaking and forming"):
         pm.ReactionGraph(
             symbols=["H", "H"], bonds=[(0, 1)], breaking=[(0, 1)], forming=[(1, 0)]
         )
-    with pytest.raises(ValidationError, match="twice"):
+    with pytest.raises(pm.GraphError, match="twice"):
         pm.ReactionGraph(symbols=["H", "H"], bonds=[(0, 1)], forming=[(0, 1), (1, 0)])
 
 
@@ -404,13 +415,13 @@ def test_ls_must_list_exactly_the_sites_neighbours(
     graph: dict[str, Any], ls: pm.Stereo
 ) -> None:
     """A species LS lists exactly its site's neighbours, all bonded."""
-    with pytest.raises(ValidationError, match="neighbours"):
+    with pytest.raises(pm.GraphError, match="neighbours"):
         pm.with_stereo(pm.StereoMolGraph(**graph), ls)
 
 
 def test_ls_atoms_must_be_in_the_graph() -> None:
     """Every atom an LS lists is in the graph."""
-    with pytest.raises(ValidationError, match="not in the graph"):
+    with pytest.raises(pm.GraphError, match="not in the graph"):
         pm.StereoMolGraph(
             **CHIRAL, atom_stereo=[pm.Tetrahedral(atoms=(0, 1, 2, 3, 9), parity=1)]
         )
@@ -422,13 +433,13 @@ def test_chain_must_be_a_path_of_degree_two() -> None:
     symbols, bonds = ALLENE["symbols"], ALLENE["bonds"]
 
     # An inner atom with a third neighbour
-    with pytest.raises(ValidationError, match="two neighbours"):
+    with pytest.raises(pm.GraphError, match="two neighbours"):
         pm.StereoMolGraph(
             symbols=[*symbols, "H"], bonds=[*bonds, (1, 7)], bond_stereo=[ALLENE_LS]
         )
 
     # A chain that isn't a path of bonds
-    with pytest.raises(ValidationError, match="path"):
+    with pytest.raises(pm.GraphError, match="path"):
         pm.StereoMolGraph(
             symbols=symbols,
             bonds=[b for b in bonds if b != (1, 2)],
@@ -438,7 +449,7 @@ def test_chain_must_be_a_path_of_degree_two() -> None:
 
 def test_two_ls_on_one_site_raises() -> None:
     """Each site has at most one LS."""
-    with pytest.raises(ValidationError, match="Two LS"):
+    with pytest.raises(pm.GraphError, match="Two LS"):
         pm.StereoMolGraph(**CHIRAL, atom_stereo=[TET, pm.invert(TET)])
 
 
@@ -447,7 +458,7 @@ def test_reaction_ls_uses_the_bonds_of_its_side() -> None:
     _sn2()
 
     # The reacting centre can't be unchanged: its neighbours differ between sides
-    with pytest.raises(ValidationError, match="neighbours"):
+    with pytest.raises(pm.GraphError, match="neighbours"):
         _sn2(atom_stereo=[TET])
 
     # As a change, each slot uses its side; the TS slot needs only bonded atoms
@@ -462,7 +473,7 @@ def test_reaction_ls_uses_the_bonds_of_its_side() -> None:
     )
 
     # The forming bond isn't on the reactant side
-    with pytest.raises(ValidationError, match="neighbours"):
+    with pytest.raises(pm.GraphError, match="neighbours"):
         _sn2(
             stereo_changes=[
                 pm.StereoChange(
@@ -492,7 +503,7 @@ def test_trigonal_bipyramidal_ts_slot() -> None:
 
 def test_site_is_unchanged_or_changing_not_both() -> None:
     """A site is in the plain LS or the changes, not both."""
-    with pytest.raises(ValidationError, match="both unchanged and changing"):
+    with pytest.raises(pm.GraphError, match="both unchanged and changing"):
         pm.StereoReactionGraph(
             **CHIRAL,
             atom_stereo=[TET],
@@ -503,7 +514,7 @@ def test_site_is_unchanged_or_changing_not_both() -> None:
 def test_two_changes_on_one_site_raises() -> None:
     """Each site changes at most once."""
     change = pm.StereoChange(reactant=TET)
-    with pytest.raises(ValidationError, match="Two changes"):
+    with pytest.raises(pm.GraphError, match="Two changes"):
         _sn2(stereo_changes=[change, change])
 
 
@@ -536,7 +547,7 @@ def test_with_stereo_adds_or_replaces() -> None:
     both = pm.with_stereo(ethylene, PLANAR, tet)
     assert (both.atom_stereo, both.bond_stereo) == ((tet,), (PLANAR,))
     assert pm.with_stereo(both) == both
-    with pytest.raises(ValidationError, match="Two LS"):
+    with pytest.raises(pm.GraphError, match="Two LS"):
         pm.with_stereo(ethylene, PLANAR, pm.invert(PLANAR))
 
 
@@ -559,7 +570,7 @@ def test_with_stereo_promotes_and_swaps_ls_and_change() -> None:
 
 def test_with_stereo_validates() -> None:
     """The new graph is checked like any other; items of the wrong kind raise."""
-    with pytest.raises(ValidationError, match="neighbours"):
+    with pytest.raises(pm.GraphError, match="neighbours"):
         pm.with_stereo(
             pm.StereoMolGraph(**CHIRAL), pm.Tetrahedral(atoms=(0, 1, 2, 3, None))
         )

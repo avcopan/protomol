@@ -11,8 +11,8 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from ._backend import Matchable, matchable, vf2pp
+from ._model import GraphError
 from ._types import (
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,

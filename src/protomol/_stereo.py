@@ -15,12 +15,14 @@ the opposite parity (stereomolgraph's `inversion`), so the parity may change sig
 import itertools
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
+
+from ._model import _Model
 
 type OInt = int | None  # None: a lone pair or a missing substituent
 
 
-class Tetrahedral(BaseModel, frozen=True):
+class Tetrahedral(_Model, frozen=True):
     """A tetrahedral centre: (center, n1, n2, n3, n4).
 
     Seen with n1 at the back, n2 → n3 → n4 turn clockwise for parity 1 and
@@ -37,7 +39,7 @@ class Tetrahedral(BaseModel, frozen=True):
         return _set_normal_form(self)
 
 
-class SquarePlanar(BaseModel, frozen=True):
+class SquarePlanar(_Model, frozen=True):
     """A square-planar centre: (center, n1, n2, n3, n4).
 
     The neighbours go in order round the square (n1 trans to n3, n2 trans to n4).
@@ -54,7 +56,7 @@ class SquarePlanar(BaseModel, frozen=True):
         return _set_normal_form(self)
 
 
-class TrigonalBipyramidal(BaseModel, frozen=True):
+class TrigonalBipyramidal(_Model, frozen=True):
     """A trigonal-bipyramidal centre: (center, a1, a2, e1, e2, e3), e.g. an SN2 TS.
 
     a1 and a2 are axial (top and bottom). With e1 turned to the back, e2 → e3 go
@@ -71,7 +73,7 @@ class TrigonalBipyramidal(BaseModel, frozen=True):
         return _set_normal_form(self)
 
 
-class Octahedral(BaseModel, frozen=True):
+class Octahedral(_Model, frozen=True):
     """An octahedral centre: (center, n1, …, n6), n1 trans to n2, n3 to n5, n4 to n6.
 
     n3 → n4 → n5 → n6 go round the equator. Parity ±1 for the two handednesses, as in
@@ -87,7 +89,7 @@ class Octahedral(BaseModel, frozen=True):
         return _set_normal_form(self)
 
 
-class PlanarBond(BaseModel, frozen=True):
+class PlanarBond(_Model, frozen=True):
     """A planar bond or an odd cumulated chain: (a, b, end1, end2, c, d).
 
     a and b sit on end1, and c and d on end2. The configuration is in the atom order
@@ -111,7 +113,7 @@ class PlanarBond(BaseModel, frozen=True):
         return _set_normal_form(self)
 
 
-class AtropBond(BaseModel, frozen=True):
+class AtropBond(_Model, frozen=True):
     """A rigid single bond (atropisomer) or an even cumulated chain (allene axis).
 
     Same atom order as `PlanarBond`, with parity ±1 for the two helicities.
@@ -153,7 +155,7 @@ type Stereo = Annotated[
 _ATOM_KINDS = (Tetrahedral, SquarePlanar, TrigonalBipyramidal, Octahedral)
 
 
-class StereoChange(BaseModel, frozen=True):
+class StereoChange(_Model, frozen=True):
     """One stereo site that changes in a reaction: its LS on each side and at the TS.
 
     None in a slot means no LS there (not a stereo element on that side).

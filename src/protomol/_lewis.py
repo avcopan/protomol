@@ -12,10 +12,10 @@ from autogeom import rd
 from autogeom.exc import GeometryConversionError
 from rdkit import Chem
 
+from ._model import GraphError
 from ._types import (
     AtomPair,
     Fragment,
-    GraphError,
     MolGraph,
     StereoMolGraph,
     _components,

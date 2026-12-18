@@ -12,7 +12,8 @@ the fields of another type, and a string or float is not an int.
 
 from pydantic import TypeAdapter, ValidationError
 
-from ._types import AnyGraph, GraphError
+from ._model import GraphError, _error_messages
+from ._types import AnyGraph
 
 _ANY_GRAPH: TypeAdapter[AnyGraph] = TypeAdapter(AnyGraph)
 
@@ -44,4 +45,4 @@ def from_json(string: str) -> AnyGraph:
     try:
         return _ANY_GRAPH.validate_json(string, strict=True)
     except ValidationError as err:
-        raise GraphError(str(err)) from err
+        raise GraphError(_error_messages(err)) from err

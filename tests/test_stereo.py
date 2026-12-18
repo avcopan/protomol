@@ -1,7 +1,6 @@
 """Tests for the local stereodescriptors (LS)."""
 
 import pytest
-from pydantic import ValidationError
 
 import protomol as pm
 from protomol._stereo import _FULL_GROUP, _GROUP, _INVERSION
@@ -164,18 +163,18 @@ def test_chain_length_picks_the_kind(
     if valid:
         assert cls(atoms=(1, 2, 3, 4, 5, 6), chain=chain).chain == chain
     else:
-        with pytest.raises(ValidationError, match="chain"):
+        with pytest.raises(pm.GraphError, match="chain"):
             cls(atoms=(1, 2, 3, 4, 5, 6), chain=chain)
 
 
 def test_stereo_change_rejects_two_sites() -> None:
     """All set slots share one site."""
-    with pytest.raises(ValidationError, match="share one site"):
+    with pytest.raises(pm.GraphError, match="share one site"):
         pm.StereoChange(
             reactant=pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1),
             product=pm.Tetrahedral(atoms=(1, 0, 2, 3, 4), parity=1),
         )
-    with pytest.raises(ValidationError, match="share one site"):
+    with pytest.raises(pm.GraphError, match="share one site"):
         pm.StereoChange(
             reactant=pm.PlanarBond(atoms=(5, 6, 1, 2, 7, 8), parity=0),
             ts=pm.Tetrahedral(atoms=(1, 2, 5, 6, None)),
@@ -184,7 +183,7 @@ def test_stereo_change_rejects_two_sites() -> None:
 
 def test_stereo_change_rejects_no_slots() -> None:
     """At least one slot is set."""
-    with pytest.raises(ValidationError, match="at least one slot"):
+    with pytest.raises(pm.GraphError, match="at least one slot"):
         pm.StereoChange()
 
 

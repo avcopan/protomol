@@ -10,11 +10,11 @@ import math
 from collections.abc import Sequence
 
 import networkx as nx
-from pydantic import ValidationError
 from rdkit import Chem
 
 from ._backend import from_smg, to_smg
 from ._lewis import _fragments_as_drawn
+from ._model import GraphError
 from ._reaction import reaction_graph, relabel
 from ._stereo import (
     AtomStereo,
@@ -28,7 +28,6 @@ from ._ts import _with_ts_slot
 from ._types import (
     AnyGraph,
     Fragment,
-    GraphError,
     StereoMolGraph,
     StereoReactionGraph,
     _nx,
@@ -311,19 +310,16 @@ def _from_rdkit_mol(
     partial double bonds and the trivial sites. `from_geometry` shares it. A `spin` of
     None is inferred from the fragments, if they allow only one.
     """
-    try:
-        smg = _RDMOL_TO_SMG(mol)
-        gra = from_smg(smg, charge=charge, spin=spin, fragments=fragments)
-        linear = _linear_atoms(mol)
-        for chain in _cumulated_chains(mol):
-            gra = _with_chain_stereo(gra, chain, linear, mol)
-        gra = _without_linear_bond_stereo(gra, linear)
-        gra = _without_alkenyl_radical_bond_stereo(mol, gra)
-        gra = _with_pyramidal_lss(mol, gra)
-        gra = _with_partial_double_bond_lss(mol, gra)
-        return _fill_trivial_sites(gra)
-    except ValidationError as err:
-        raise GraphError(str(err)) from err
+    smg = _RDMOL_TO_SMG(mol)
+    gra = from_smg(smg, charge=charge, spin=spin, fragments=fragments)
+    linear = _linear_atoms(mol)
+    for chain in _cumulated_chains(mol):
+        gra = _with_chain_stereo(gra, chain, linear, mol)
+    gra = _without_linear_bond_stereo(gra, linear)
+    gra = _without_alkenyl_radical_bond_stereo(mol, gra)
+    gra = _with_pyramidal_lss(mol, gra)
+    gra = _with_partial_double_bond_lss(mol, gra)
+    return _fill_trivial_sites(gra)
 
 
 def _cumulated_chains(mol: Chem.Mol) -> list[tuple[int, ...]]:

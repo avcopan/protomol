@@ -15,10 +15,11 @@ normalize (bonds as sorted pairs `i < j`, LS and changes sorted by site), so `==
 `hash` are field equality (P21). The checks that span fields, the LS rules of P30
 among them, are one model validator, so a graph that exists is valid (P35).
 
-Errors: the constructors raise pydantic's `ValidationError`, which is a `ValueError`.
-Catch `ValueError`: it also covers `GraphError` (raised by `from_json`) and stereomol's
-`GraphError`, so it is the portable rule. `with_stereo` raises `TypeError` for an item
-of the wrong kind.
+Errors: the constructors (`Fragment`'s too) raise `GraphError`, a `ValueError`, with
+only the messages, one per line: their private base (`_model._Model`) catches
+pydantic's `ValidationError` and raises `GraphError` from it. Catch `ValueError`: it
+also covers stereomol's `GraphError`, so it is the portable rule. `with_stereo` raises
+`TypeError` for an item of the wrong kind.
 
 Changes are functions that build a new graph through the constructor (P36). Never use
 `model_copy(update=...)` or `model_construct` on a graph: they skip validation, so they
@@ -35,7 +36,6 @@ from typing import Annotated, Any, Literal, Self, overload
 import networkx as nx
 from pydantic import (
     AfterValidator,
-    BaseModel,
     ConfigDict,
     Field,
     NonNegativeInt,
@@ -43,6 +43,7 @@ from pydantic import (
 )
 from rdkit import Chem
 
+from ._model import _Model
 from ._stereo import (
     _ATOM_KINDS,
     AtomStereo,
@@ -64,14 +65,6 @@ type _StereoGraph = StereoMolGraph | StereoReactionGraph
 
 _PERIODIC_TABLE = Chem.GetPeriodicTable()
 _ATOMIC_NUMBER = {_PERIODIC_TABLE.GetElementSymbol(z): z for z in range(1, 119)}
-
-
-class GraphError(ValueError):
-    """Invalid graph input (stereomol's GraphError).
-
-    Raised by `from_json`, and for graphs of mixed types given to `isomorphism` or
-    `deduplicate`.
-    """
 
 
 def _lowest_spin(data: dict[str, Any]) -> int:
@@ -135,7 +128,7 @@ def _sorted_changes(changes: tuple[StereoChange, ...]) -> tuple[StereoChange, ..
     return _sorted_by_site(changes, "changes")
 
 
-class Fragment(BaseModel):
+class Fragment(_Model):
     """One connected piece of a molecule graph, with its own charge and spin (2S).
 
     `atoms` are the piece's atoms in the graph, sorted. A graph's fragments are its
@@ -144,6 +137,9 @@ class Fragment(BaseModel):
 
     >>> Fragment(atoms=[3, 0, 1, 2], charge=0, spin=1)
     Fragment(atoms=(0, 1, 2, 3), charge=0, spin=1)
+
+    Raises:
+        GraphError: If `atoms` is empty or lists an atom twice, or `spin` is negative.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -158,7 +154,7 @@ def _is_one_fragment(fragments: tuple[Fragment, ...]) -> bool:
     return len(fragments) == 1
 
 
-class _Graph(BaseModel):
+class _Graph(_Model):
     """The fields, configuration and checks that the four types share (not a type).
 
     Each type narrows `type` to `Literal["<its name>"]`; it is declared here so that it
@@ -390,8 +386,8 @@ def with_stereo(
     Raises:
         TypeError: If an item is not an LS or a `StereoChange`, or is a
             `StereoChange` for a molecule graph.
-        ValueError: If the new graph is invalid (pydantic's `ValidationError`), for
-            example with two items at one site.
+        GraphError: If the new graph is invalid, for example with two items at one
+            site.
     """
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     for item in items:

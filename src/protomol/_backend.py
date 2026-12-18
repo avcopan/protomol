@@ -121,8 +121,8 @@ def from_smg(
 
     Raises:
         ValueError: If the atoms are not 0 to n - 1 or an LS is of a kind protomol
-            doesn't have (pydantic's `ValidationError` for an invalid graph is a
-            `ValueError` too).
+            doesn't have (the `GraphError` for an invalid graph is a `ValueError`
+            too).
     """
     atoms = sorted(smg.atoms)
     if atoms != list(range(len(atoms))):

@@ -91,6 +91,7 @@ layers = [
     "protomol._lewis",
     "protomol._types",
     "protomol._stereo",
+    "protomol._model",
 ]
 # `_repr_svg_` on the graph types draws with `_display`, imported inside the method
 ignore_imports = ["protomol._types -> protomol._display"]
