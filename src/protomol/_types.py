@@ -29,7 +29,7 @@ networkx is private: `_nx(gra)` is a cached, frozen networkx graph for the algor
 
 import functools
 import itertools
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import Annotated, Any, Literal, Self, overload
 
 import networkx as nx
@@ -153,6 +153,11 @@ class Fragment(BaseModel):
     spin: NonNegativeInt
 
 
+def _is_one_fragment(fragments: tuple[Fragment, ...]) -> bool:
+    """Whether a fragments field is left out of the JSON and the repr (ADR 0001)."""
+    return len(fragments) == 1
+
+
 class _Graph(BaseModel):
     """The fields, configuration and checks that the four types share (not a type).
 
@@ -189,6 +194,12 @@ class _Graph(BaseModel):
             _check_fragments(self)
         return self
 
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """The repr's fields, without a fragments field that holds one (as the JSON)."""
+        for name, value in super().__repr_args__():
+            if not (name and name.endswith("fragments") and _is_one_fragment(value)):
+                yield name, value
+
     def _repr_svg_(self) -> str:
         """The drawing Jupyter shows for the graph (see `protomol.display`)."""
         from ._display import _svg  # noqa: PLC0415  (_display imports this module)
@@ -200,13 +211,13 @@ class MolGraph(_Graph):
     """A molecular graph: element symbols and bonds (pairs of atom indices).
 
     >>> MolGraph(symbols=["O", "H", "H"], bonds=[(1, 0), (0, 2)])
-    MolGraph(symbols=('O', 'H', 'H'), bonds=((0, 1), (0, 2)), charge=0, spin=0,
-             fragments=(Fragment(atoms=(0, 1, 2), charge=0, spin=0),))
+    MolGraph(symbols=('O', 'H', 'H'), bonds=((0, 1), (0, 2)), charge=0, spin=0)
 
     The spin is 2S (the multiplicity minus one). `fragments` holds the connected pieces,
     each with its charge and spin (see `Fragment`); the charges sum to `charge`, and the
     spins can couple to `spin`. A connected graph has one, with the totals, and may
-    leave it out; a disconnected graph must give them. The spin defaults to the one
+    leave it out (the repr and the JSON leave it out too); a disconnected graph must
+    give them. The spin defaults to the one
     total the fragment spins can couple to (raising if there are several), and for a
     connected graph without `fragments` to the lowest the electron count allows. With
     `fragments`, the charge defaults to the sum of theirs:
@@ -216,7 +227,11 @@ class MolGraph(_Graph):
     """
 
     type: Literal["MolGraph"] = Field(default="MolGraph", repr=False)
-    fragments: Annotated[tuple[Fragment, ...], AfterValidator(_sorted_fragments)] = ()
+    fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
 
 
 class StereoMolGraph(_Graph):
@@ -237,7 +252,11 @@ class StereoMolGraph(_Graph):
     """
 
     type: Literal["StereoMolGraph"] = Field(default="StereoMolGraph", repr=False)
-    fragments: Annotated[tuple[Fragment, ...], AfterValidator(_sorted_fragments)] = ()
+    fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
     atom_stereo: Annotated[tuple[AtomStereo, ...], AfterValidator(_sorted_ls)] = ()
     bond_stereo: Annotated[tuple[BondStereo, ...], AfterValidator(_sorted_ls)] = ()
 

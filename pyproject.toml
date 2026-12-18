@@ -10,7 +10,7 @@ dependencies = [
     "more-itertools>=8",
     "networkx>=3.5",
     "numpy>=2.2",
-    "pydantic>=2.11.2",  # 2.11.0 and 2.11.1 accept graph JSON with no `type`
+    "pydantic>=2.12",  # `Field(exclude_if=...)` for a single fragment
     "rdkit>=2024.9.1",
     "typing-extensions>=4.12",
 ]

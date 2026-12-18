@@ -175,10 +175,26 @@ homolysis.breaking == heterolysis.breaking                        # True
 pm.canonical_json(homolysis) == pm.canonical_json(heterolysis)    # False
 ```
 
-The JSON always has the fragments, for a single molecule too:
+The JSON and the repr leave `fragments` out when there is one, since the totals say it
+all, so a single molecule's JSON is as it was before fragments. A disconnected graph's has
+them:
 
 ```python
->>> pm.to_json(pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)]))
-'{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1,"fragments":[{"atoms":[0,1],"charge":0,"spin":1}]}'
+>>> oh = pm.MolGraph(symbols=["O", "H"], bonds=[(0, 1)])
+>>> pm.to_json(oh)
+'{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1}'
+>>> pm.to_json(oh_h)
+'{"type":"MolGraph","symbols":["O","H","H"],"bonds":[[0,1]],"charge":0,"spin":2,"fragments":[{"atoms":[0,1],"charge":0,"spin":1},{"atoms":[2],"charge":0,"spin":1}]}'
+
+```
+
+`from_json` also reads a single fragment written out:
+
+```python
+>>> pm.from_json(
+...     '{"type":"MolGraph","symbols":["O","H"],"bonds":[[0,1]],"charge":0,"spin":1,'
+...     '"fragments":[{"atoms":[0,1],"charge":0,"spin":1}]}'
+... ) == oh
+True
 
 ```

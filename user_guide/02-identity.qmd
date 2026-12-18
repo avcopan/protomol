@@ -15,7 +15,7 @@ JSON is one byte string per graph:
 >>> import protomol as pm
 >>> gra = pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)])
 >>> pm.to_json(gra)
-'{"type":"MolGraph","symbols":["O","H","H"],"bonds":[[0,1],[0,2]],"charge":0,"spin":0,"fragments":[{"atoms":[0,1,2],"charge":0,"spin":0}]}'
+'{"type":"MolGraph","symbols":["O","H","H"],"bonds":[[0,1],[0,2]],"charge":0,"spin":0}'
 >>> pm.from_json(pm.to_json(gra)) == gra
 True
 >>> len({gra, pm.MolGraph(symbols=["O", "H", "H"], bonds=[(2, 0), (1, 0)])})
@@ -91,7 +91,7 @@ True
 >>> pm.canonical_json(hoh) == pm.canonical_json(gra)
 True
 >>> pm.canonical_json(gra)
-'{"type":"MolGraph","symbols":["O","H","H"],"bonds":[[0,1],[0,2]],"charge":0,"spin":0,"fragments":[{"atoms":[0,1,2],"charge":0,"spin":0}]}'
+'{"type":"MolGraph","symbols":["O","H","H"],"bonds":[[0,1],[0,2]],"charge":0,"spin":0}'
 
 ```
 

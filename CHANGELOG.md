@@ -34,9 +34,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - No private names in public signatures or fields: an LS is `Stereo`, a site is
   `int | AtomPair`, and each graph field shows its `Annotated` type
   (avcopan/protomol#16).
-- Every molecule graph's JSON, canonical JSON included, has `fragments`, so stored
-  identity values change. JSON of a disconnected graph without `fragments` no longer
-  reads (avcopan/protomol#19).
+- A disconnected graph's JSON, canonical JSON included, has `fragments`, so its stored
+  identity values change; JSON of a disconnected graph without `fragments` no longer
+  reads. The JSON and the repr leave out a single fragment, so a connected graph's are
+  as in 0.0.7, and `from_json` also reads one written out (avcopan/protomol#19).
+- pydantic's lower bound is 2.12 (was 2.11.2), for `Field(exclude_if=...)`
+  (avcopan/protomol#19).
 - `from_smiles` reads each fragment as drawn (formal charges, radical electrons as its
   spin) and infers `spin` only when the fragment spins can couple to one total:
   `[CH3].[CH3]` without `spin` now raises. A disconnected graph built without

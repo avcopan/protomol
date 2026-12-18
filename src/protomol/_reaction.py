@@ -179,8 +179,7 @@ def relabel[G: AnyGraph](gra: G, /, atom_map: Sequence[int]) -> G:
 
     >>> g = MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)])
     >>> relabel(g, [2, 0, 1])
-    MolGraph(symbols=('H', 'O', 'H'), bonds=((0, 1), (1, 2)), charge=0, spin=0,
-             fragments=(Fragment(atoms=(0, 1, 2), charge=0, spin=0),))
+    MolGraph(symbols=('H', 'O', 'H'), bonds=((0, 1), (1, 2)), charge=0, spin=0)
     >>> relabel(relabel(g, [2, 0, 1]), [1, 2, 0]) == g  # [1, 2, 0] is the inverse
     True
 
