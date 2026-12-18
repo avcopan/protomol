@@ -131,12 +131,18 @@ def from_smiles(
 
 
 def from_reaction_smiles(
-    smiles: str, *, charge: int | None = None, spin: int | None = None
+    smiles: str,
+    *,
+    charge: int | None = None,
+    spin: int | None = None,
+    reactant_fragment_spins: Sequence[int] | None = None,
+    product_fragment_spins: Sequence[int] | None = None,
 ) -> StereoReactionGraph:
     """The stereo reaction graph of an atom-mapped reaction SMILES (P62).
 
     Atom k is the atom with the k-th smallest map number. Each side is perceived as
-    `from_smiles` does; `without_stereo` gives the `ReactionGraph`. As a reader it
+    `from_smiles` does, with its fragments as drawn; `without_stereo` gives the
+    `ReactionGraph`. As a reader it
     also sets the `ts` slots by the TS-slot rules, as `low_t` does (P84); where they
     allow two (the twisted TSs of a rotation), the slot is their LS undetermined.
 
@@ -152,14 +158,20 @@ def from_reaction_smiles(
             numbers.
         charge: Checked against the sum of formal charges on each side; default: that
             sum.
-        spin: 2S, the multiplicity minus one; default: the lower of the two sides'
-            radical electron counts.
+        spin: 2S, the multiplicity minus one. The fragment and total spins are
+            filled in, as `from_smiles` does, when exactly one assignment fits it,
+            the given fragment spins and both sides (`[CH3].[CH3]>>CC`: 0 or 2, and
+            0, so 0; `C=C>>[CH2][CH2]`: 0, and 0 or 2, so 0, and spin 2 raises).
+        reactant_fragment_spins: One spin per reactant fragment, in SMILES order,
+            as `from_smiles`'s `fragment_spins`.
+        product_fragment_spins: The same for the products.
 
     Raises:
         GraphError: For a SMILES that isn't a reaction SMILES or that RDKit can't
             parse, agents, an unmapped atom or implicit H, a map number used twice on
-            a side, sides with different map numbers, symbols or charges, or a charge
-            or spin `from_smiles` rejects.
+            a side, sides with different map numbers, symbols or charges, or a
+            charge or spins `from_smiles` would reject; or none or several
+            assignments that fit both sides.
     """
     sides = smiles.split(">")
     if len(sides) != 3:  # noqa: PLR2004
@@ -174,20 +186,31 @@ def from_reaction_smiles(
     if sorted(rmap) != sorted(pmap):
         msg = f"The two sides of {smiles!r} have different map numbers"
         raise GraphError(msg)
-    if spin is None:
-        # Stopgap until reaction graphs have fragments (protomol#22)
-        spin = min(_radical_electrons(rmol), _radical_electrons(pmol))
-    graphs = []
-    for mol, side, side_maps, name in (
-        (rmol, rsmi, rmap, "reactant"),
-        (pmol, psmi, pmap, "product"),
-    ):
-        formal_charge = _formal_charge(mol, side, charge)
-        drawn = _drawn_side(mol, None, f"the {name} side's ", "spin")
-        _, (fragments,) = _assign_drawn_spins([drawn], spin, [(mol, side)])
-        gra = _from_rdkit_mol(mol, charge=formal_charge, spin=spin, fragments=fragments)
-        graphs.append(relabel(gra, _argsort(side_maps)))
-    rgra, pgra = graphs
+    mols, maps = (rmol, pmol), (rmap, pmap)
+    charges = [
+        _formal_charge(mol, side, charge)
+        for mol, side in zip(mols, (rsmi, psmi), strict=True)
+    ]
+    spin_sides = [
+        _drawn_side(mol, spins, f"the {name} side's ", f"{name}_fragment_spins")
+        for mol, spins, name in zip(
+            mols,
+            (reactant_fragment_spins, product_fragment_spins),
+            ("reactant", "product"),
+            strict=True,
+        )
+    ]
+    drawings = list(zip(mols, (rsmi, psmi), strict=True))
+    spin, fragments = _assign_drawn_spins(spin_sides, spin, drawings)
+    rgra, pgra = (
+        relabel(
+            _from_rdkit_mol(mol, charge=c, spin=spin, fragments=side_fragments),
+            _argsort(side_maps),
+        )
+        for mol, c, side_fragments, side_maps in zip(
+            mols, charges, fragments, maps, strict=True
+        )
+    )
     return _with_ts_slot(reaction_graph(rgra, pgra))
 
 
@@ -352,11 +375,6 @@ def _connectivity_side(mol: Chem.Mol, side: _SpinSide) -> _SpinSide:
         spins, _ = _local_valence_spins(symbols, local_bonds, piece.charge)
         pieces.append(piece._replace(allows=spins))
     return side._replace(pieces=pieces)
-
-
-def _radical_electrons(mol: Chem.Mol) -> int:
-    """RDKit's count of the unpaired electrons of `mol`."""
-    return sum(atom.GetNumRadicalElectrons() for atom in mol.GetAtoms())
 
 
 def _map_numbers(mol: Chem.Mol, smiles: str) -> list[int]:

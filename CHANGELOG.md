@@ -29,6 +29,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only when the fragment spins couple to one total. `combine(*split(g), spin=g.spin)` is
   `g` up to `relabel`; graphs of mixed types raise `GraphError` (avcopan/protomol#20,
   avcopan/protomol#28).
+- `reactant_fragments` and `product_fragments` on `ReactionGraph` and
+  `StereoReactionGraph`, the last fields: each side's fragments, held to its connected
+  pieces like a molecule graph's, against the one `charge` and `spin`. A side that
+  leaves them out is read piece by piece, as a molecule graph is; they may differ with no bond change (an electron
+  transfer). `reaction_graph` takes each side's fragments, `reactants` and `products`
+  return them, `reverse` swaps them, and `relabel`, `isomorphism`, the canonical form
+  and the JSON carry them (ADR 0001, avcopan/protomol#22).
+- `from_reaction_smiles(..., reactant_fragment_spins=..., product_fragment_spins=...)`:
+  one spin per fragment of that side, in SMILES order, as `from_smiles`'s
+  `fragment_spins` (avcopan/protomol#22).
 - `from_geometry(geo, fragments=...)`: one `Fragment` per perceived connected piece,
   checked against the pieces and the geometry's charge and spin. Left out, the pieces
   are read as the constructors read them (a CH3···O2 geometry with spin 3 is CH3 1 and
@@ -54,14 +64,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   identity values change; JSON of a disconnected graph without `fragments` reads only
   where the pieces' spins are fixed, as the constructor reads them. The JSON and the repr leave out a single fragment, so a connected graph's are
   as in 0.0.7, and `from_json` also reads one written out (avcopan/protomol#19).
-- The molecule graph constructors no longer default `spin` to the lowest the electron
-  count allows (ADR 0001). Each connected piece without given fragments allows the spins
-  of its unused valence u: u, u − 2, … down to 0 or 1 (any spin for a charged piece or
-  one with an atom bonded beyond its lowest valence). The fragments and `spin` are
-  filled in when exactly one assignment fits the given `spin` and the given fragments;
-  otherwise the constructor raises. So O–O, CH2 and ethylene need `spin`, and a given
-  spin or fragment spin above what the unused valence allows raises (bare CH3 with
-  spin 3) (avcopan/protomol#25, avcopan/protomol#28).
+- The constructors no longer default `spin` to the lowest the electron count allows
+  (ADR 0001). Each connected piece without given fragments allows the spins of its
+  unused valence u: u, u − 2, … down to 0 or 1 (any spin for a charged piece or one with
+  an atom bonded beyond its lowest valence). The fragments and `spin` are filled in when
+  exactly one assignment fits the given `spin`, the given fragments and, for a reaction,
+  both sides; otherwise the constructor raises. So O–O, CH2 and ethylene need `spin`,
+  and a given spin or fragment spin above what the unused valence allows raises (bare
+  CH3 with spin 3) (avcopan/protomol#25, avcopan/protomol#28).
 - `from_smiles`'s `charge`, `spin` and `fragment_spins` and `from_geometry`'s
   `fragments` are keyword-only: `from_smiles(smiles, *, charge=None, spin=None,
   fragment_spins=None)` and `from_geometry(geo, *, fragments=None)`
@@ -74,11 +84,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `[CH3].[CH3]` now raise without `spin`. A given spin, total or per fragment, must be
   one the drawing allows, so `O=O` with `spin=2` raises, saying to draw the unpaired
   electrons (write `[O][O]`) (avcopan/protomol#19, avcopan/protomol#28).
-- Until protomol#22, a reaction graph's spin defaults to the lowest the electron count
-  allows, `from_reaction_smiles`'s to the lower of the two sides' radical counts, and
-  `reactants` and `products` guess a disconnected side's fragments: neutral pieces with
-  their lowest spins if those give the totals, else as a Lewis structure of the whole
-  side has them (avcopan/protomol#19).
+- A reaction graph with a disconnected side's JSON, canonical JSON included, has that
+  side's fragments, so its stored identity values change; such JSON without them reads
+  only where the pieces' spins are fixed (avcopan/protomol#22, avcopan/protomol#28).
+- `from_reaction_smiles` fills in the fragment and total spins as `from_smiles` does,
+  when exactly one assignment fits both sides; the total was the lower of the two sides'
+  radical counts. C=C → •CH2–CH2• is 0; CH3 + HO2 → CH3O + OH and O + H2 → OH + H now
+  need `spin` (avcopan/protomol#22, avcopan/protomol#28).
+- `ts_graphs` carries the product fragments through its atom map and matches on
+  fragment values, so ethane's homolysis and heterolysis are different channels, and
+  triplet CH3 + O2 → CH3OO gives its channel again (it gave none since
+  avcopan/protomol#19) (avcopan/protomol#22).
 - `spin` is documented as 2S, the multiplicity minus one, not the number of unpaired
   electrons (avcopan/protomol#19).
 - Lewis structures are solved one fragment at a time, with its own charge and spin, so
@@ -99,6 +115,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `PlanarBond`, `AtropBond`), `StereoChange`, `Rotor` and `Umbrella` raise `GraphError`
   from their constructors too, as the graphs do. Assigning to a field of any of these
   frozen models still raises pydantic's `ValidationError` (avcopan/protomol#28).
+- `ReactionGraph` and `StereoReactionGraph` add the breaking and forming bonds to
+  `bonds`, so they needn't be given twice: `bonds` may list only the bonds that don't
+  change. The stored `bonds` is still every bond of the TS, and the JSON is unchanged
+  (avcopan/protomol#28).
 
 ## [0.0.7] - 2026-12-16
 

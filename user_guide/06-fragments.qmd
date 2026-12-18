@@ -2,12 +2,6 @@
 title: Several molecules
 ---
 
-::: {.callout-note}
-Partly planned (`docs/adr/0001-fragments.md`, protomol#11): fragments on molecule graphs
-are live, with splitting and combining (protomol#20) and `from_geometry` (#21); reaction
-graphs (#22) are to come. A plain code block shows the interface to build.
-:::
-
 One graph can hold several molecules: the reactants of a bimolecular reaction, or a van der
 Waals complex. These are its **fragments**: its connected pieces, each with its own charge and
 spin. The graph has the totals.
@@ -232,30 +226,66 @@ change a fragment's charge or spin with no bond change, as in an electron transf
 `reactants` and `products` give each side as one graph in the TS's atom order:
 
 ```python
-rct = pm.from_smiles("[O].[H][H]", spin=2)
-prd = pm.combine(pm.from_smiles("[OH]"), pm.from_smiles("[H]"), spin=2)
-(ts,) = pm.ts_graphs(rct, prd)
+>>> rct = pm.from_smiles("[O].[H][H]", spin=2)
+>>> prd = pm.combine(pm.from_smiles("[OH]"), pm.from_smiles("[H]"), spin=2)
+>>> (ts,) = pm.ts_graphs(rct, prd)
+>>> ts.spin
+2
+>>> pm.reactants(ts) == rct  # the TS is in the reactants' atom order
+True
+>>> [f.spin for f in ts.reactant_fragments]  # O, H2
+[2, 0]
+>>> [f.spin for f in ts.product_fragments]  # OH, H
+[1, 1]
 
-ts.spin                                   # 2
-pm.reactants(ts) == rct                   # True: the TS is in the reactants' atom order
-[f.spin for f in ts.reactant_fragments]   # [2, 0]: O, H2
-[f.spin for f in ts.product_fragments]    # [1, 1]: OH, H
 ```
 
 A side without fragments is read piece by piece, and the fragments and the spin are filled
 in when exactly one assignment fits both sides, since they share the spin. Bare CH3 + CH3 →
-C2H6 allows 0 or 2 on one side and 0 on the other, so 0; a reaction SMILES is read the same
-way, so CH3 + HO2 → CH3O + OH, which allows 0 or 2 on both sides, needs `spin`:
+C2H6 allows 0 or 2 on one side and 0 on the other, so 0:
 
 ```python
-ch3_ch3 = pm.ReactionGraph(
-    symbols=list("CHHHCHHH"),
-    bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
-    forming=[(0, 4)],
-)
-ch3_ch3.spin, [f.spin for f in ch3_ch3.reactant_fragments]   # (0, [1, 1])
-pm.from_reaction_smiles("[CH3:1].[O:2][OH:3]>>[CH3:1][O:2].[OH:3]")
-# GraphError: both sides allow spins [0, 2]; give `spin`
+>>> ch3_ch3 = pm.ReactionGraph(
+...     symbols=list("CHHHCHHH"),
+...     bonds=[(0, 1), (0, 2), (0, 3), (4, 5), (4, 6), (4, 7)],
+...     forming=[(0, 4)],
+... )
+>>> ch3_ch3.spin, [f.spin for f in ch3_ch3.reactant_fragments]
+(0, [1, 1])
+
+```
+
+The same holds for a reaction SMILES. C=C → •CH2–CH2• allows 0 on one side and 0 or 2 on
+the other, so 0; CH3 + HO2 → CH3O + OH allows 0 or 2 on both, so it needs `spin`:
+
+```python
+>>> pm.from_reaction_smiles(
+...     "[C:1]([H:2])([H:3])=[C:4]([H:5])[H:6]>>[C:1]([H:2])([H:3])[C:4]([H:5])[H:6]"
+... ).spin
+0
+>>> pm.from_reaction_smiles(
+...     "[C:1]([H:2])([H:3])[H:4].[O:5][O:6][H:7]"
+...     ">>[C:1]([H:2])([H:3])([H:4])[O:5].[O:6][H:7]"
+... )
+Traceback (most recent call last):
+...
+protomol.GraphError: The reactant side's drawn radicals allow spins [0, 2]; the product side's drawn radicals allow spins [0, 2]; give `spin`
+
+```
+
+A side whose pieces allow any spin adds no constraint. In NH3 + H⁺ → NH4⁺ the charged product
+allows any spin, so the reactant fragments, given, fix it; if nothing fixes the spin,
+construction raises. As with `from_smiles`, `reactant_fragment_spins` and
+`product_fragment_spins` give the spins the total doesn't settle, one per fragment of that
+side in SMILES order:
+
+```python
+>>> ch2_h2 = "[C:1]([H:4])[H:5].[H:2][H:3]>>[C:1]([H:2])([H:4])[H:5].[H:3]"
+>>> [f.spin for f in pm.from_reaction_smiles(ch2_h2, spin=0).reactant_fragments]
+[0, 0]
+>>> [f.spin for f in pm.from_reaction_smiles(ch2_h2, spin=2).reactant_fragments]
+[2, 0]
+
 ```
 
 ## Identity
@@ -276,14 +306,17 @@ True
 
 ```
 
-So will a reaction graph's `reactant_fragments` and `product_fragments` (protomol#22):
+So do a reaction graph's `reactant_fragments` and `product_fragments`:
 
 ```python
-ethane = pm.from_smiles("CC")
-(homolysis,) = pm.ts_graphs(ethane, radicals)
-(heterolysis,) = pm.ts_graphs(ethane, ions)
-homolysis.breaking == heterolysis.breaking                        # True
-pm.canonical_json(homolysis) == pm.canonical_json(heterolysis)    # False
+>>> ethane = pm.from_smiles("CC")
+>>> (homolysis,) = pm.ts_graphs(ethane, radicals)
+>>> (heterolysis,) = pm.ts_graphs(ethane, ions)
+>>> homolysis.breaking == heterolysis.breaking
+True
+>>> pm.canonical_json(homolysis) == pm.canonical_json(heterolysis)
+False
+
 ```
 
 The JSON and the repr leave `fragments` out when there is one, since the totals say it

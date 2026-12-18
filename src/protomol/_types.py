@@ -3,12 +3,13 @@
 Atom i of a graph is atom i of its geometry (P4). The types are separate classes, not
 subclasses of one another (P20); a private base holds their shared fields (`type`,
 `symbols`, `bonds`, `charge`, `spin`, in that order, before each type's own fields, of
-which the molecule graphs' `fragments` comes last: ADR 0001), configuration and checks.
-The fields are the constructor's keyword arguments and the JSON's fields, in one order.
-`type` is the class name, so `AnyGraph` is a discriminated union that a field of another
-pydantic model can use (P31). Validation is pydantic's lax mode, so a numpy array of
-bonds or an `np.int64` atom becomes an `int`, while a float with a fractional part fails
-(`from_json` is strict).
+which the fragments come last: `fragments`, or `reactant_fragments` and
+`product_fragments`; ADR 0001), configuration and checks. The fields are the
+constructor's keyword arguments and the JSON's fields, in one order. `type` is the class
+name, so `AnyGraph` is a discriminated union that a field of another pydantic model can
+use (P31). Validation is pydantic's lax mode, so a numpy array of bonds or an `np.int64`
+atom becomes an `int`, while a float with a fractional part fails (`from_json` is
+strict).
 
 Per-field checks are an `AfterValidator` in each field's `Annotated` type. They
 normalize (bonds as sorted pairs `i < j`, LS and changes sorted by site), so `==` and
@@ -160,6 +161,8 @@ class _Graph(_Model):
 
     @model_validator(mode="after")
     def _fill_and_check_graph(self) -> Self:
+        if isinstance(self, ReactionGraph | StereoReactionGraph):
+            _add_changing_bonds(self)
         n = len(self.symbols)
         outside = [bond for bond in self.bonds if bond[1] >= n]
         if outside:
@@ -179,10 +182,7 @@ class _Graph(_Model):
         for side in _fragment_sides(self):  # ty: ignore[invalid-argument-type]
             if side.name in given:
                 _check_fragments(self, side)
-        if isinstance(self, ReactionGraph | StereoReactionGraph):
-            _fill_omitted_reaction_spin(self)
-        else:
-            _fill_omitted_fragments_and_spin(self)  # ty: ignore[invalid-argument-type]  (a molecule graph)
+        _fill_omitted_fragments_and_spin(self)  # ty: ignore[invalid-argument-type]  (one of the four)
         return self
 
     def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
@@ -277,25 +277,59 @@ class ReactionGraph(_Graph):
 
     `bonds` is every bond (the condensed graph's edges), and `breaking` and `forming`
     are disjoint subsets of it: the reactant side is `bonds` without `forming`, the
-    product side `bonds` without `breaking`.
+    product side `bonds` without `breaking`. The constructor adds the breaking and
+    forming bonds to `bonds`, so they needn't be given twice; the stored `bonds` is
+    still every bond. `reactant_fragments` and `product_fragments` are each side's
+    connected pieces, as `MolGraph`'s `fragments`, against the one `charge` and `spin`.
+    They may differ with no bond change (an electron transfer). A side without them is
+    read piece by piece as `MolGraph` reads a graph, and the fragments and `spin` are
+    filled in when exactly one assignment fits both sides (bare CH3 + CH3 allows 0 or
+    2, and C2H6 only 0, so 0, with fragment spins 1 and 1). A side whose pieces allow
+    any spin (NH4+) adds no constraint; if nothing fixes the spin, the constructor
+    raises.
 
     >>> g = ReactionGraph(
     ...     symbols=["H", "H", "H"],
-    ...     bonds=[(0, 1), (1, 2)],
+    ...     bonds=[],
+    ...     reactant_fragments=[
+    ...         Fragment(atoms=[0, 1], charge=0, spin=0),
+    ...         Fragment(atoms=[2], charge=0, spin=1),
+    ...     ],
+    ...     product_fragments=[
+    ...         Fragment(atoms=[0], charge=0, spin=1),
+    ...         Fragment(atoms=[1, 2], charge=0, spin=0),
+    ...     ],
     ...     breaking=[(0, 1)],
     ...     forming=[(2, 1)],
     ... )
-    >>> g.forming
-    ((1, 2),)
+    >>> g.bonds, g.forming, g.spin
+    (((0, 1), (1, 2)), ((1, 2),), 1)
+
+    Raises:
+        GraphError: If the graph is invalid, or its fragments or spin are left out
+            and not fixed.
     """
 
     type: Literal["ReactionGraph"] = Field(default="ReactionGraph", repr=False)
     breaking: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)] = ()
     forming: Annotated[tuple[AtomPair, ...], AfterValidator(_normalize_pairs)] = ()
+    reactant_fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
+    product_fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
 
 
 class StereoReactionGraph(_Graph):
     """A reaction or TS graph with stereo.
+
+    The fields of `ReactionGraph`, `bonds` among them, mean the same here (the
+    constructor adds the breaking and forming bonds to `bonds`).
 
     `atom_stereo` and `bond_stereo` hold the LS that don't change; each holds on both
     sides. `stereo_changes` holds the sites that change (atom sites by centre, then
@@ -305,14 +339,25 @@ class StereoReactionGraph(_Graph):
     >>> tet = Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
     >>> g = StereoReactionGraph(
     ...     symbols=["C", "F", "Cl", "Br", "H", "I"],
-    ...     bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (0, 5)],
+    ...     bonds=[(0, 1), (0, 2), (0, 4)],
     ...     breaking=[(0, 3)],
     ...     forming=[(0, 5)],
-    ...     charge=-1,
+    ...     reactant_fragments=[
+    ...         Fragment(atoms=[0, 1, 2, 3, 4], charge=0, spin=0),
+    ...         Fragment(atoms=[5], charge=-1, spin=0),
+    ...     ],
+    ...     product_fragments=[
+    ...         Fragment(atoms=[0, 1, 2, 4, 5], charge=0, spin=0),
+    ...         Fragment(atoms=[3], charge=-1, spin=0),
+    ...     ],
     ...     stereo_changes=[StereoChange(reactant=tet)],
     ... )
     >>> g.stereo_changes[0].reactant == tet
     True
+
+    Raises:
+        GraphError: If the graph is invalid, or its fragments or spin are left out
+            and not fixed.
     """
 
     type: Literal["StereoReactionGraph"] = Field(
@@ -324,6 +369,16 @@ class StereoReactionGraph(_Graph):
     bond_stereo: Annotated[tuple[BondStereo, ...], AfterValidator(_sorted_ls)] = ()
     stereo_changes: Annotated[
         tuple[StereoChange, ...], AfterValidator(_sorted_changes)
+    ] = ()
+    reactant_fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
+    ] = ()
+    product_fragments: Annotated[
+        tuple[Fragment, ...],
+        AfterValidator(_sorted_fragments),
+        Field(exclude_if=_is_one_fragment),
     ] = ()
 
 
@@ -529,12 +584,13 @@ def _fill_omitted_charge(gra: AnyGraph) -> None:
 def _fill_omitted_fragments_and_spin(gra: AnyGraph) -> None:
     """Fill in the fragments and `spin` where omitted (ADR 0001).
 
-    A molecule graph without fragments is read piece by piece as a connected graph
-    would be: each connected piece has charge 0 (or the
+    A molecule graph, or a reaction graph's side, without fragments is read piece by
+    piece as a connected graph would be: each connected piece has charge 0 (or the
     total, if it is the only one; a nonzero total with several pieces raises), and
     allows the spins of its unused valence (`_graph_valence_spins`). Given fragments
     must have spins their own unused valence allows. `_assign_spins` then finds the one
-    assignment of fragment spins and total spin that fits the given `spin`.
+    assignment of fragment spins and total spin that fits the given `spin` and every
+    side.
 
     This sets fields while the model validates: a validator that runs before the
     fields would turn JSON arrays into lists, which `from_json`'s strict mode rejects.
@@ -551,17 +607,6 @@ def _fill_omitted_fragments_and_spin(gra: AnyGraph) -> None:
             object.__setattr__(gra, side.name, side_fragments)
 
 
-def _fill_omitted_reaction_spin(gra: "ReactionGraph | StereoReactionGraph") -> None:
-    """Fill in an omitted spin: the lowest the electron count allows.
-
-    Stopgap until reaction graphs have fragments (protomol#22), which ADR 0001 reads
-    as `MolGraph` reads a graph.
-    """
-    if "spin" not in gra.model_fields_set:
-        electrons = _electrons(gra.symbols, range(len(gra.symbols))) - gra.charge
-        object.__setattr__(gra, "spin", electrons % 2)
-
-
 class _Piece(NamedTuple):
     """A fragment whose spin may be left to `_assign_spins`."""
 
@@ -573,7 +618,7 @@ class _Piece(NamedTuple):
 
 
 class _SpinSide(NamedTuple):
-    """A molecule graph or a reaction SMILES's side, as `_assign_spins` reads it."""
+    """A molecule graph or a reaction graph's side, as `_assign_spins` reads it."""
 
     pieces: Sequence[_Piece]
     whose: str  # the start of a clause about it: "the graph's "
@@ -587,9 +632,9 @@ def _assign_spins(
     """The one total spin and fragment spins that fit every side (ADR 0001).
 
     Each piece takes its given spin, which it must allow, or one it allows; each side's
-    piece spins must couple to the total, which is `spin` if given. The molecule
-    graph constructors, `from_smiles` and `from_reaction_smiles` all fill in their
-    spins here.
+    piece spins must couple to the total, which is `spin` if given. A reaction graph's
+    two sides share the total. The constructors, `from_smiles` and
+    `from_reaction_smiles` all fill in their spins here.
 
     Returns:
         The total spin and each side's fragments, in its pieces' order.
@@ -760,7 +805,7 @@ def _local_bonds(atoms: Sequence[int], bonds: Iterable[AtomPair]) -> list[AtomPa
 
 
 class _FragmentSide(NamedTuple):
-    """A molecule graph with its fragments field."""
+    """A molecule graph, or one side of a reaction graph, with its fragments field."""
 
     name: str  # the fragments field
     bonds: list[AtomPair]
@@ -768,15 +813,38 @@ class _FragmentSide(NamedTuple):
 
 
 def _fragment_sides(gra: AnyGraph) -> list[_FragmentSide]:
-    """The molecule graph with its fragments; none for a reaction graph (#22)."""
+    """The molecule graph, or a reaction graph's two sides, with their fragments.
+
+    A reaction graph's reactant side is `bonds` without `forming`, and its product
+    side `bonds` without `breaking`.
+    """
     if isinstance(gra, MolGraph | StereoMolGraph):
         return [_FragmentSide("fragments", list(gra.bonds), gra.fragments)]
-    return []
+    return [
+        _FragmentSide(
+            "reactant_fragments",
+            _bond_difference(gra.bonds, gra.forming),
+            gra.reactant_fragments,
+        ),
+        _FragmentSide(
+            "product_fragments",
+            _bond_difference(gra.bonds, gra.breaking),
+            gra.product_fragments,
+        ),
+    ]
 
 
 # The start of a clause about a graph or side, by its fragments field
-_WHOSE = {"fragments": "the graph's "}
-_WHICH = {"fragments": "The graph"}
+_WHOSE = {
+    "fragments": "the graph's ",
+    "reactant_fragments": "the reactant side's ",
+    "product_fragments": "the product side's ",
+}
+_WHICH = {
+    "fragments": "The graph",
+    "reactant_fragments": "The reactant side",
+    "product_fragments": "The product side",
+}
 
 
 def _unused_valence(symbols: Sequence[str], bonds: Iterable[AtomPair]) -> int | None:
@@ -798,19 +866,33 @@ def _unused_valence(symbols: Sequence[str], bonds: Iterable[AtomPair]) -> int | 
     return unused
 
 
+def _bond_difference(
+    bonds: Iterable[AtomPair], removed: Iterable[AtomPair]
+) -> list[AtomPair]:
+    """`bonds` without `removed`: a reaction graph's side."""
+    skip = set(removed)
+    return [bond for bond in bonds if bond not in skip]
+
+
 def _electrons(symbols: Sequence[str], atoms: Iterable[int]) -> int:
     """The electrons of these atoms, neutral."""
     return sum(_ATOMIC_NUMBER[symbols[i]] for i in atoms)
 
 
-def _fragment_values(gra: AnyGraph) -> list[tuple[int, int]]:
-    """Each atom's fragment charge and spin ((0, 0) on a reaction graph, for now)."""
-    values = [(0, 0)] * len(gra.symbols)
-    if isinstance(gra, MolGraph | StereoMolGraph):
-        for fragment in gra.fragments:
+def _atom_fragment_labels(gra: AnyGraph) -> list[tuple[int, ...]]:
+    """Each atom's label from its fragment: its charge and spin, on each side.
+
+    `(charge, spin)` on a molecule graph, `(reactant charge, reactant spin, product
+    charge, product spin)` on a reaction graph.
+    """
+    labels: list[tuple[int, ...]] = [()] * len(gra.symbols)
+    for side in _fragment_sides(gra):
+        side_labels = [(0, 0)] * len(gra.symbols)
+        for fragment in side.fragments:
             for i in fragment.atoms:
-                values[i] = (fragment.charge, fragment.spin)
-    return values
+                side_labels[i] = (fragment.charge, fragment.spin)
+        labels = [(*a, *b) for a, b in zip(labels, side_labels, strict=True)]
+    return labels
 
 
 def _relabel_fragments(
@@ -900,13 +982,18 @@ def _check_fragments(gra: _Graph, side: "_FragmentSide") -> None:
         raise ValueError(msg)
 
 
+def _add_changing_bonds(gra: ReactionGraph | StereoReactionGraph) -> None:
+    """Set `bonds` to every bond: those given, and the breaking and forming bonds.
+
+    This sets a field while the model validates, as `_fill_omitted_fragments_and_spin`
+    does; each field is already normalized.
+    """
+    bonds = tuple(sorted({*gra.bonds, *gra.breaking, *gra.forming}))
+    object.__setattr__(gra, "bonds", bonds)
+
+
 def _check_changing_bonds(gra: ReactionGraph | StereoReactionGraph) -> None:
-    """Breaking and forming bonds are disjoint subsets of `bonds`."""
-    for name, bonds in (("breaking", gra.breaking), ("forming", gra.forming)):
-        missing = sorted(set(bonds) - set(gra.bonds))
-        if missing:
-            msg = f"The {name} bonds {missing} must be in `bonds`"
-            raise ValueError(msg)
+    """Breaking and forming bonds are disjoint."""
     both = sorted(set(gra.breaking) & set(gra.forming))
     if both:
         msg = f"Bonds {both} are both breaking and forming"

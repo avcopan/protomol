@@ -10,7 +10,7 @@ they are.
 A chain LS (P15) isn't seen by the back-end's numbering, since stereomolgraph can't hold
 one, and neither are the fragments' charges and spins (ADR 0001), so protomol breaks the
 tie (P92): of the numberings that differ by an automorphism of the graph without its
-chain LS and fragment values, it keeps the one with the smallest canonical JSON. A graph
+chain LS and fragment labels, it keeps the one with the smallest canonical JSON. A graph
 with neither (no chain LS, and fragments all of one charge and spin) gets the back-end's
 numbering as it is (P45).
 """
@@ -35,8 +35,8 @@ from ._types import (
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
+    _atom_fragment_labels,
     _fields,
-    _fragment_values,
 )
 
 
@@ -57,7 +57,7 @@ def canonical_form[G: AnyGraph](gra: G, /) -> tuple[G, tuple[int, ...]]:
     """
     atom_map = canon_numbering(gra)
     canonical = relabel(gra, atom_map)
-    if chain_items(canonical) or _fragment_values_differ(canonical):
+    if chain_items(canonical) or _fragment_labels_differ(canonical):
         tie_break = _smallest_relabelling(canonical)
         atom_map = tuple(atom_map[i] for i in tie_break)
         canonical = relabel(gra, atom_map)
@@ -65,27 +65,27 @@ def canonical_form[G: AnyGraph](gra: G, /) -> tuple[G, tuple[int, ...]]:
 
 
 def _smallest_relabelling(canonical: AnyGraph) -> tuple[int, ...]:
-    """The automorphism (chain LS and fragment values aside) with the smallest JSON.
+    """The automorphism (chain LS and fragment labels aside) with the smallest JSON.
 
     The back-end's canonical graphs of one graph differ by such an automorphism, so the
     set of candidates, and its smallest, doesn't depend on the input numbering (P92).
     The candidates differ only in their chain items and in which atoms get which
-    fragment values, so one per image of the chain items' atoms and of the fragment
-    values is enough.
+    fragment labels, so one per image of the chain items' atoms and of the fragment
+    labels is enough.
     """
     atoms = sorted(_atoms(chain_items(canonical)))
-    values = _fragment_values(canonical)
+    fragment_labels = _atom_fragment_labels(canonical)
     candidates: dict[tuple[object, ...], tuple[int, ...]] = {}
     for aut in automorphisms(canonical):
         new = {i: k for k, i in enumerate(aut)}
-        key = (tuple(new[i] for i in atoms), tuple(values[i] for i in aut))
+        key = (tuple(new[i] for i in atoms), tuple(fragment_labels[i] for i in aut))
         candidates.setdefault(key, aut)
     return min(candidates.values(), key=lambda aut: to_json(relabel(canonical, aut)))
 
 
-def _fragment_values_differ(gra: AnyGraph) -> bool:
+def _fragment_labels_differ(gra: AnyGraph) -> bool:
     """Whether the fragments differ in charge or spin, which the numbering can't see."""
-    return len(set(_fragment_values(gra))) > 1
+    return len(set(_atom_fragment_labels(gra))) > 1
 
 
 def _atoms(items: frozenset[ChainItem]) -> set[int]:

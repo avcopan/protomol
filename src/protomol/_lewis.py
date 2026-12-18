@@ -20,9 +20,6 @@ from ._types import (
     Fragment,
     MolGraph,
     StereoMolGraph,
-    _components,
-    _coupled_spins,
-    _electrons,
 )
 
 
@@ -53,7 +50,8 @@ def _lewis_from_fields(
 ) -> Chem.Mol:
     """`_lewis` of the graph with these fields, without building it.
 
-    For a side of a reaction graph, with its stopgap fragments (`_stopgap_fragments`).
+    For a side of a reaction graph, with its `reactant_fragments` or
+    `product_fragments`.
 
     Raises:
         GraphError: If no Lewis structure fits a fragment's bonds, charge and spin.
@@ -86,54 +84,3 @@ def _solved(
         return rd.from_connectivity(symbols, bonds, charge=charge, spin=spin)
     except GeometryConversionError as err:
         raise GraphError(str(err)) from err
-
-
-def _fragments_as_drawn(mol: Chem.Mol, spin: int) -> tuple[Fragment, ...]:
-    """The fragments of an RDKit molecule with explicit H, as its Lewis structure has.
-
-    Each fragment's charge is the sum of its formal charges and its spin the number of
-    its radical electrons. The one fragment of a connected molecule instead takes
-    `spin` as its spin (singlet [CH2] has two radical electrons).
-    """
-    pieces = Chem.GetMolFrags(mol)
-    if len(pieces) == 1:
-        (atoms,) = pieces
-        charge = sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
-        return (Fragment(atoms=atoms, charge=charge, spin=spin),)
-    rd_atoms = list(mol.GetAtoms())
-    return tuple(
-        Fragment(
-            atoms=atoms,
-            charge=sum(rd_atoms[i].GetFormalCharge() for i in atoms),
-            spin=sum(rd_atoms[i].GetNumRadicalElectrons() for i in atoms),
-        )
-        for atoms in pieces
-    )
-
-
-def _stopgap_fragments(
-    symbols: Sequence[str], bonds: Sequence[AtomPair], *, charge: int, spin: int
-) -> tuple[Fragment, ...]:
-    """Guessed fragments, for a side of a reaction graph, which has only the totals.
-
-    Until reaction graphs have fragments (protomol#22) and this goes; ADR 0001 rules
-    the guess out. A connected side has one, with the totals. Otherwise each piece is
-    neutral with its lowest spin if those give the totals (singlet CH3 + CH2OH stays
-    two radicals), and else as a Lewis structure of the whole side has it (I⁻ + CH3Br,
-    triplet CH3 + O2).
-
-    Raises:
-        GraphError: If neither gives the totals and no Lewis structure fits.
-    """
-    pieces = _components(len(symbols), bonds)
-    if len(pieces) <= 1:
-        return tuple(
-            Fragment(atoms=atoms, charge=charge, spin=spin) for atoms in pieces
-        )
-    neutral = tuple(
-        Fragment(atoms=atoms, charge=0, spin=_electrons(symbols, atoms) % 2)
-        for atoms in pieces
-    )
-    if charge == 0 and spin in _coupled_spins([f.spin for f in neutral]):
-        return neutral
-    return _fragments_as_drawn(_solved(symbols, bonds, charge=charge, spin=spin), spin)

@@ -304,14 +304,39 @@ def test_reaction_smiles_stereo_independent_of_smiles_order() -> None:
     assert change.ts == change.reactant  # still pyramidal at the TS (P70)
 
 
+O_H2 = "[O:1].[H:2][H:3]>>[O:1][H:2].[H:3]"
+CH3_HO2 = (
+    "[C:1]([H:2])([H:3])[H:4].[O:5][O:6][H:7]"
+    ">>[C:1]([H:2])([H:3])([H:4])[O:5].[O:6][H:7]"
+)
+CH3_CH3 = (
+    "[C:1]([H:2])([H:3])[H:4].[C:5]([H:6])([H:7])[H:8]"
+    ">>[C:1]([H:2])([H:3])([H:4])[C:5]([H:6])([H:7])[H:8]"
+)
 ETHYLENE_TWIST = (  # C=C to the twisted C-C diradical
     "[C:1]([H:2])([H:3])=[C:4]([H:5])[H:6]>>[C:1]([H:2])([H:3])[C:4]([H:5])[H:6]"
 )
 
 
-def test_reaction_smiles_spin_default_is_the_lower_side() -> None:
-    """The default spin is the lower of the sides' radical counts (until #22)."""
-    assert pm.from_reaction_smiles(ETHYLENE_TWIST).spin == 0
+@pytest.mark.parametrize(
+    ("smiles", "spin"),
+    [(O_H2, None), (CH3_CH3, 0), (CH3_HO2, None), (ETHYLENE_TWIST, 0)],
+    ids=["O+H2", "CH3+CH3", "CH3+HO2", "ethylene-twist"],
+)
+def test_reaction_smiles_spin_is_the_one_both_sides_allow(
+    smiles: str, spin: int | None
+) -> None:
+    """The drawn radicals allow a set of totals on each side (ADR 0001).
+
+    CH3 + CH3 → C2H6: {0, 2} and {0}; C=C → twisted •C-C•: {0} and {0, 2}. O + H2 →
+    OH + H and CH3 + HO2 → CH3O + OH both leave 0 and 2: give `spin`.
+    """
+    if spin is None:
+        with pytest.raises(pm.GraphError, match="give `spin`"):
+            pm.from_reaction_smiles(smiles)
+        assert pm.from_reaction_smiles(smiles, spin=2).spin == 2
+    else:
+        assert pm.from_reaction_smiles(smiles).spin == spin
 
 
 def test_reaction_smiles_spin_the_drawing_lacks_says_to_draw_it() -> None:
@@ -320,6 +345,21 @@ def test_reaction_smiles_spin_the_drawing_lacks_says_to_draw_it() -> None:
     match = f"`{re.escape(reactants)}` is drawn with spins \\[0\\], not 2; draw the"
     with pytest.raises(pm.GraphError, match=match):
         pm.from_reaction_smiles(ETHYLENE_TWIST, spin=2)
+
+
+CH2_H2 = "[C:1]([H:4])[H:5].[H:2][H:3]>>[C:1]([H:2])([H:4])[H:5].[H:3]"
+
+
+def test_reaction_smiles_fragment_spins_give_the_fragments_spins() -> None:
+    """Singlet CH2 + H2 → CH3 + H is a singlet; triplet CH2, a triplet."""
+    triplet = pm.from_reaction_smiles(CH2_H2, spin=2)
+    assert [f.spin for f in triplet.reactant_fragments] == [2, 0]
+    rxn = pm.from_reaction_smiles(CH2_H2, reactant_fragment_spins=(0, 0))
+    assert rxn.spin == 0
+    assert [f.spin for f in rxn.reactant_fragments] == [0, 0]
+    assert [f.spin for f in rxn.product_fragments] == [1, 1]
+    with pytest.raises(pm.GraphError, match="1 fragment spins given for 2 fragments"):
+        pm.from_reaction_smiles(CH2_H2, product_fragment_spins=(1,))
 
 
 def test_reaction_smiles_charge() -> None:

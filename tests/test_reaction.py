@@ -88,6 +88,20 @@ def test_reaction_graph_keeps_equal_ls() -> None:
     assert gra.atom_stereo == g.atom_stereo
 
 
+def test_reaction_graph_keeps_each_sides_fragments() -> None:
+    """An electron transfer, CH3 + O2 → CH3+ + O2-, has no bond change."""
+    rct = pm.from_smiles("[CH3].[O][O]", fragment_spins=[1, 2], spin=1)
+    prd = pm.from_smiles("[CH3+].[O-][O]")
+    gra = pm.reaction_graph(rct, prd)
+    assert (gra.breaking, gra.forming) == ((), ())
+    assert (gra.reactant_fragments, gra.product_fragments) == (
+        rct.fragments,
+        prd.fragments,
+    )
+    assert (pm.reactants(gra), pm.products(gra)) == (rct, prd)
+    assert pm.reverse(gra) == pm.reaction_graph(prd, rct)
+
+
 @pytest.mark.parametrize("gra", [_abstraction(), _stereo_reaction()])
 def test_reactants_products_round_trip(gra: Any) -> None:  # noqa: ANN401 (any graph type)
     """The two sides rebuild the reaction graph."""
@@ -191,19 +205,3 @@ def test_reaction_graph_rejects_misaligned() -> None:
         pm.reaction_graph(water, triplet)
     with pytest.raises(TypeError):
         pm.reaction_graph(water, pm.from_smiles("O"))  # ty: ignore[no-matching-overload]
-
-
-def test_sides_guess_neutral_fragments_while_reactions_have_none() -> None:
-    """Stopgap until protomol#22: singlet homolysis gives two radicals, not ions."""
-    (ts,) = pm.ts_graphs(pm.from_smiles("CC"), pm.from_smiles("[CH3].[CH3]", spin=0))
-    assert [(f.charge, f.spin) for f in pm.products(ts).fragments] == [(0, 1), (0, 1)]
-
-
-def test_sides_guess_charged_fragments_from_the_lewis_structure() -> None:
-    """Stopgap until protomol#22: a charged side can't be neutral pieces."""
-    rxn = pm.from_reaction_smiles(
-        "[Cl-:1].[C:2]([H:3])([H:4])([H:5])[Br:6]"
-        ">>[Cl:1][C:2]([H:3])([H:4])[H:5].[Br-:6]"
-    )
-    assert [f.charge for f in pm.reactants(rxn).fragments] == [-1, 0]
-    assert [f.charge for f in pm.products(rxn).fragments] == [0, -1]

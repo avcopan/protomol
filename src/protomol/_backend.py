@@ -42,7 +42,7 @@ from ._types import (
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
-    _fragment_values,
+    _atom_fragment_labels,
 )
 from ._vendor.stereomolgraph import stereodescriptors as smg_ls
 from ._vendor.stereomolgraph.algorithms.canon import canon_atom_num
@@ -183,7 +183,8 @@ class Matchable:
 def matchable(gra: AnyGraph, /, *, label_fragments: bool = True) -> Matchable:
     """`gra` prepared for `vf2pp`, with the labels the back-end's `__eq__` uses.
 
-    With `label_fragments`, each atom's label also holds its fragment's charge and spin.
+    With `label_fragments`, each atom's label also holds its fragment's charge and spin
+    (on each side of a reaction graph).
     """
     reaction = isinstance(gra, ReactionGraph | StereoReactionGraph)
     stereo = isinstance(gra, StereoMolGraph | StereoReactionGraph)
@@ -201,8 +202,8 @@ def matchable(gra: AnyGraph, /, *, label_fragments: bool = True) -> Matchable:
         }[reaction, stereo]
         labels = ("atom_type", "reaction") if reaction else ("atom_type",)
         atom_labels = label_hash(smg, atom_labels=labels)
-        if label_fragments and isinstance(gra, MolGraph | StereoMolGraph):
-            atom_labels = _with_fragment_values(atom_labels, gra)
+        if label_fragments:
+            atom_labels = _with_fragment_labels(atom_labels, gra)
         colors = refine(smg, atom_labels=atom_labels)
     return Matchable(
         smg=smg,
@@ -236,7 +237,7 @@ def vf2pp(first: Matchable, second: Matchable) -> tuple[int, ...] | None:
 
 
 def automorphisms(gra: AnyGraph, /) -> Iterator[tuple[int, ...]]:
-    """The automorphisms of `gra` without its chain LS and fragment values (atom maps).
+    """The automorphisms of `gra` without its chain LS and fragment labels (atom maps).
 
     The back-end's VF2++ of the graph onto itself, comparing what `vf2pp` compares
     except the chain LS and the fragments' charges and spins, so `relabel(gra, m)`
@@ -250,11 +251,13 @@ def automorphisms(gra: AnyGraph, /) -> Iterator[tuple[int, ...]]:
     yield from _maps(match, match)
 
 
-def _with_fragment_values(labels: Any, gra: MolGraph | StereoMolGraph) -> Any:  # noqa: ANN401  (numpy)
-    """Each atom's label combined with its fragment's charge and spin."""
-    values = _fragment_values(gra)
+def _with_fragment_labels(labels: Any, gra: AnyGraph) -> Any:  # noqa: ANN401  (numpy)
+    """Each atom's label combined with its fragment's charge and spin (on each side)."""
     combined = [
-        hash((int(label), *value)) for label, value in zip(labels, values, strict=True)
+        hash((int(label), *fragment_label))
+        for label, fragment_label in zip(
+            labels, _atom_fragment_labels(gra), strict=True
+        )
     ]
     return np.array(combined, dtype=np.int64)
 

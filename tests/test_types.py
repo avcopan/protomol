@@ -32,6 +32,15 @@ SN2: dict[str, Any] = {  # I⁻ + CHFClBr → CHFClI + Br⁻: C0, F1, Cl2, Br3, 
     "breaking": [(0, 3)],
     "forming": [(0, 5)],
     "charge": -1,
+    "spin": 0,
+    "reactant_fragments": [
+        pm.Fragment(atoms=(0, 1, 2, 3, 4), charge=0, spin=0),
+        pm.Fragment(atoms=(5,), charge=-1, spin=0),
+    ],
+    "product_fragments": [
+        pm.Fragment(atoms=(0, 1, 2, 4, 5), charge=0, spin=0),
+        pm.Fragment(atoms=(3,), charge=-1, spin=0),
+    ],
 }
 ETHYLENE: dict[str, Any] = {  # C0=C1: H2, H3 on C0 and H4, H5 on C1
     "symbols": list("CCHHHH"),
@@ -57,6 +66,7 @@ def _sn2(**stereo: Any) -> pm.StereoReactionGraph:  # noqa: ANN401  any stereo f
 def test_fields_in_order() -> None:
     """The fields (constructor arguments, JSON fields) and their order (P34)."""
     shared = ["type", "symbols", "bonds", "charge", "spin"]
+    sides = ["reactant_fragments", "product_fragments"]
     assert list(pm.MolGraph.model_fields) == [*shared, "fragments"]
     assert list(pm.StereoMolGraph.model_fields) == [
         *shared,
@@ -64,7 +74,12 @@ def test_fields_in_order() -> None:
         "bond_stereo",
         "fragments",
     ]
-    assert list(pm.ReactionGraph.model_fields) == [*shared, "breaking", "forming"]
+    assert list(pm.ReactionGraph.model_fields) == [
+        *shared,
+        "breaking",
+        "forming",
+        *sides,
+    ]
     assert list(pm.StereoReactionGraph.model_fields) == [
         *shared,
         "breaking",
@@ -72,6 +87,7 @@ def test_fields_in_order() -> None:
         "atom_stereo",
         "bond_stereo",
         "stereo_changes",
+        *sides,
     ]
 
 
@@ -265,6 +281,7 @@ def test_constructor_sorts_bonds_and_stereo() -> None:
     rxn = pm.StereoReactionGraph(
         symbols=list("CCCHHHHHH"),
         bonds=[(0, 1), (0, 3), (0, 4), (1, 5), (2, 6), (2, 7), (2, 8), (1, 2)],
+        spin=0,
         stereo_changes=[
             pm.StereoChange(
                 reactant=pm.PlanarBond(atoms=(3, 4, 0, 1, 2, 5), parity=0),
@@ -349,7 +366,7 @@ def test_constructors_infer_the_spin_when_the_unused_valence_allows_one(
     assert cls(**fields).spin == spin
 
 
-@pytest.mark.parametrize("cls", MOL_TYPES)
+@pytest.mark.parametrize("cls", TYPES)
 @pytest.mark.parametrize(
     "fields",
     [
@@ -420,6 +437,68 @@ def test_pieces_without_fragments_raise_unless_one_assignment_fits(
         pm.MolGraph(**CH3_O2, **fields)
 
 
+REACTION_TYPES = (pm.ReactionGraph, pm.StereoReactionGraph)
+CH3_CH3 = _bare(  # CH3 + CH3 → C2H6: C0, C4 and their H
+    "CHHHCHHH",
+    [(0, 1), (0, 2), (0, 3), (0, 4), (4, 5), (4, 6), (4, 7)],
+    forming=[(0, 4)],
+    reactant_fragments=[
+        _fragment([0, 1, 2, 3], spin=1),
+        _fragment([4, 5, 6, 7], spin=1),
+    ],
+)
+CH3_HO2 = _bare(  # CH3 + HO2 → CH3O + OH: C0, O4, O5, H6
+    "CHHHOOH",
+    [(0, 1), (0, 2), (0, 3), (0, 4), (4, 5), (5, 6)],
+    forming=[(0, 4)],
+    breaking=[(4, 5)],
+    reactant_fragments=[_fragment([0, 1, 2, 3], spin=1), _fragment([4, 5, 6], spin=1)],
+    product_fragments=[_fragment([0, 1, 2, 3, 4], spin=1), _fragment([5, 6], spin=1)],
+)
+NH3_H = _bare(  # NH3 + H+ → NH4+: N0, H4 added
+    "NHHHH",
+    [(0, 1), (0, 2), (0, 3), (0, 4)],
+    forming=[(0, 4)],
+    reactant_fragments=[_fragment([0, 1, 2, 3]), _fragment([4], 1)],
+)
+
+
+@pytest.mark.parametrize("cls", REACTION_TYPES)
+def test_reaction_spin_is_the_one_value_both_sides_allow(
+    cls: type[pm.ReactionGraph | pm.StereoReactionGraph],
+) -> None:
+    """CH3 + CH3 allows 0 or 2 and C2H6 0; CH3 + HO2 and CH3O + OH both 0 or 2.
+
+    NH4+'s unused valence fixes nothing (a charge, N beyond its lowest valence), so
+    NH3 + H+ fixes the spin alone.
+    """
+    assert cls(**CH3_CH3).spin == 0
+    with pytest.raises(pm.GraphError, match=r"side.s .* \[0, 2\]; give `spin`"):
+        cls(**CH3_HO2)
+    assert cls(**CH3_HO2, spin=2).spin == 2
+    assert (cls(**NH3_H).charge, cls(**NH3_H).spin) == (1, 0)
+
+
+@pytest.mark.parametrize("cls", REACTION_TYPES)
+def test_reaction_sides_without_fragments_are_read_as_pieces(
+    cls: type[pm.ReactionGraph | pm.StereoReactionGraph],
+) -> None:
+    """Bare CH3 + CH3 → C2H6: reactants (0, 1) and (0, 1), spin 0 (ADR 0001).
+
+    Bare CH3 + HO2 → CH3O + OH allows 0 or 2 on both sides, so it needs `spin`.
+    """
+    bare = {k: v for k, v in CH3_CH3.items() if k != "reactant_fragments"}
+    gra = cls(**bare)
+    assert gra.spin == 0
+    assert [(f.charge, f.spin) for f in gra.reactant_fragments] == [(0, 1), (0, 1)]
+    (product,) = gra.product_fragments
+    assert (product.atoms, product.charge, product.spin) == (tuple(range(8)), 0, 0)
+    bare = {k: v for k, v in CH3_HO2.items() if not k.endswith("_fragments")}
+    with pytest.raises(pm.GraphError, match=r"\[0, 2\]; give `spin`"):
+        cls(**bare)
+    assert [f.spin for f in cls(**bare, spin=2).product_fragments] == [1, 1]
+
+
 def test_spin_is_validated() -> None:
     """A spin of the wrong parity, above the unused valence, or negative is invalid.
 
@@ -462,17 +541,28 @@ def test_bad_bonds_raise(bonds: list[tuple[int, int]], match: str) -> None:
         pm.MolGraph(symbols=["H", "H", "H"], bonds=bonds, spin=1)
 
 
-def test_breaking_and_forming_are_subsets_of_bonds() -> None:
-    """`bonds` is every bond; breaking and forming bonds are among them, not both."""
-    g = pm.ReactionGraph(
+@pytest.mark.parametrize("cls", [pm.ReactionGraph, pm.StereoReactionGraph])
+@pytest.mark.parametrize("bonds", [[], [(0, 1)], [(1, 2)], [(0, 1), (1, 2)]])
+def test_breaking_and_forming_are_added_to_bonds(
+    cls: type[pm.ReactionGraph | pm.StereoReactionGraph], bonds: list[pm.AtomPair]
+) -> None:
+    """`bonds` is every bond: breaking and forming bonds left out of it are added.
+
+    Whichever of them `bonds` repeats, the graph (and so its JSON) is the same.
+    """
+    g = cls(
         symbols=["H", "H", "H"],
-        bonds=[(0, 1), (1, 2)],
+        bonds=bonds,
+        reactant_fragments=[_fragment([0, 1]), _fragment([2], spin=1)],
+        product_fragments=[_fragment([0], spin=1), _fragment([1, 2])],
         breaking=[(0, 1)],
         forming=[(2, 1)],
     )
     assert (g.bonds, g.breaking, g.forming) == (((0, 1), (1, 2)), ((0, 1),), ((1, 2),))
-    with pytest.raises(pm.GraphError, match="must be in `bonds`"):
-        pm.ReactionGraph(symbols=["H", "H"], bonds=[], breaking=[(0, 1)])
+
+
+def test_breaking_and_forming_are_disjoint() -> None:
+    """A bond is breaking or forming, not both, and is listed once."""
     with pytest.raises(pm.GraphError, match="both breaking and forming"):
         pm.ReactionGraph(
             symbols=["H", "H"], bonds=[(0, 1)], breaking=[(0, 1)], forming=[(1, 0)]

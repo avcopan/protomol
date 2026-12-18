@@ -29,6 +29,9 @@ def test_repr_svg_on_every_type() -> None:
             bonds=srg.bonds,
             breaking=srg.breaking,
             forming=srg.forming,
+            spin=srg.spin,
+            reactant_fragments=srg.reactant_fragments,
+            product_fragments=srg.product_fragments,
         ),
         srg,
     ]

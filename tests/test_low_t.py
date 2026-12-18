@@ -333,6 +333,15 @@ def test_low_t_solves_each_fragment_alone() -> None:
     assert low == gra
 
 
+def test_low_t_reaction_solves_each_fragment_alone() -> None:
+    """Ethanol to singlet CH2OH + CH3 has one channel, with no C=O+ site (pm P118)."""
+    ethanol = pm.from_smiles("CCO")
+    (ts,) = pm.ts_graphs(ethanol, pm.from_smiles("[CH2]O.[CH3]", spin=0))
+    low = pm.low_t(pm.without_stereo(ts))
+    assert not [c for c in low.stereo_changes if isinstance(c.product, pm.PlanarBond)]
+    assert len(pm.stereoisomers(low)) == 1
+
+
 def test_low_t_drops_and_adds() -> None:
     """A dropped site loses its LS; an added one is undetermined; parities are kept."""
     gra = pm.from_smiles("C[C@H](O)C[C]=CC")  # an alkenyl radical: no bond LS

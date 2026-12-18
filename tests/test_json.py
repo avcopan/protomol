@@ -19,6 +19,15 @@ SN2: dict[str, Any] = {  # I⁻ + CHFClBr → CHFClI + Br⁻: C0, F1, Cl2, Br3, 
     "breaking": [(0, 3)],
     "forming": [(0, 5)],
     "charge": -1,
+    "spin": 0,
+    "reactant_fragments": [
+        pm.Fragment(atoms=(0, 1, 2, 3, 4), charge=0, spin=0),
+        pm.Fragment(atoms=(5,), charge=-1, spin=0),
+    ],
+    "product_fragments": [
+        pm.Fragment(atoms=(0, 1, 2, 4, 5), charge=0, spin=0),
+        pm.Fragment(atoms=(3,), charge=-1, spin=0),
+    ],
 }
 TET = pm.Tetrahedral(atoms=(0, 1, 2, 3, 4), parity=1)
 
@@ -82,6 +91,14 @@ def test_json_form() -> None:
         "bonds": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5]],
         "charge": -1,
         "spin": 0,
+        "reactant_fragments": [
+            {"atoms": [0, 1, 2, 3, 4], "charge": 0, "spin": 0},
+            {"atoms": [5], "charge": -1, "spin": 0},
+        ],
+        "product_fragments": [
+            {"atoms": [0, 1, 2, 4, 5], "charge": 0, "spin": 0},
+            {"atoms": [3], "charge": -1, "spin": 0},
+        ],
         "breaking": [[0, 3]],
         "forming": [[0, 5]],
         "atom_stereo": [],
