@@ -98,6 +98,8 @@ def low_t(
             items.append(StereoChange(reactant=r, product=p, ts=t))
     data: dict[str, Any] = {
         **_base_fields(gra),
+        "reactant_fragments": gra.reactant_fragments,
+        "product_fragments": gra.product_fragments,
         "breaking": gra.breaking,
         "forming": gra.forming,
     }

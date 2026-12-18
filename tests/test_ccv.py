@@ -41,6 +41,30 @@ def test_ts_graphs_count(rct: str, prd: str, count: int) -> None:
         assert _same_graph(pm.products(ts), prd_gra)
 
 
+@pytest.mark.parametrize("stereo", [True, False])
+@pytest.mark.parametrize(
+    ("rct", "prd"),
+    [
+        (
+            pm.from_smiles("[CH3].[O][O]", fragment_spins=[1, 2], spin=1),
+            pm.from_smiles("CO[O]"),
+        ),  # triplet O2
+        (pm.from_smiles("CC"), pm.from_smiles("[CH3+].[CH3-]")),
+    ],
+    ids=["CH3+O2", "heterolysis"],
+)
+def test_ts_graphs_carries_the_fragments(
+    rct: pm.StereoMolGraph, prd: pm.StereoMolGraph, *, stereo: bool
+) -> None:
+    """Each side of the channel has the input's fragments (protomol#22's regression)."""
+    sides: tuple[Any, Any] = (
+        (rct, prd) if stereo else (pm.without_stereo(rct), pm.without_stereo(prd))
+    )
+    (ts,) = pm.ts_graphs(*sides)
+    assert pm.reactants(ts) == sides[0]
+    assert _same_graph(pm.products(ts), sides[1])
+
+
 def test_ts_graphs_bonding_score_filter() -> None:
     """The bonding-score filter keeps two channels (four with stereo: syn or anti H)."""
     rct_gra, prd_gra = _sides("C1=CC(O[O])CC1", "C1=CC=CC1.O[O]")

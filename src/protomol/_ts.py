@@ -25,6 +25,7 @@ from ._stereo import (
     site,
 )
 from ._types import (
+    Fragment,
     ReactionGraph,
     StereoReactionGraph,
     _Site,
@@ -400,19 +401,22 @@ def _is_triple(gra: StereoReactionGraph, side: str, bond: _Site) -> bool:
     if (i, j) in dropped or (i, j) not in set(gra.bonds):
         return False
     bonds = tuple(b for b in gra.bonds if b not in dropped)
-    return (i, j) in _triple_bonds(gra.symbols, bonds, gra.charge, gra.spin)
+    fragments = gra.reactant_fragments if side == "reactant" else gra.product_fragments
+    return (i, j) in _triple_bonds(gra.symbols, bonds, fragments)
 
 
 @functools.lru_cache(maxsize=64)
 def _triple_bonds(
-    symbols: tuple[str, ...], bonds: tuple[tuple[int, int], ...], charge: int, spin: int
+    symbols: tuple[str, ...],
+    bonds: tuple[tuple[int, int], ...],
+    fragments: tuple[Fragment, ...],
 ) -> frozenset[tuple[int, int]]:
     """The triple bonds of a Lewis structure of a species, by its constitution.
 
     Cached: the structure depends on the constitution alone, and `low_t`'s P94 test
     asks for a side's structure once per configuration of the other sites.
     """
-    mol = _lewis_from_fields(symbols, bonds, charge=charge, spin=spin)
+    mol = _lewis_from_fields(symbols, bonds, fragments)
     return frozenset(
         (i, j)
         for i, j in bonds

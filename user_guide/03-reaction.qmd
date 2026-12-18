@@ -8,13 +8,24 @@ the two sides are.
 
 ## Bond changes
 
-H abstraction, CH4 + OH → CH3 + H2O (atoms: C0, H1–H4, O5, H6):
+H abstraction, CH4 + OH → CH3 + H2O (atoms: C0, H1–H4, O5, H6). Each side has two
+molecules, so each gives its fragments, with their charges and spins (see "Several
+molecules"); the spin is the one value both sides can couple to. `bonds` needs only the
+bonds that don't change, since the constructor adds the breaking and forming ones:
 
 ```python
 >>> import protomol as pm
 >>> ts = pm.ReactionGraph(
 ...     symbols=["C", "H", "H", "H", "H", "O", "H"],
-...     bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (5, 6), (1, 5)],
+...     bonds=[(0, 2), (0, 3), (0, 4), (5, 6)],
+...     reactant_fragments=[
+...         pm.Fragment(atoms=[0, 1, 2, 3, 4], charge=0, spin=0),
+...         pm.Fragment(atoms=[5, 6], charge=0, spin=1),
+...     ],
+...     product_fragments=[
+...         pm.Fragment(atoms=[0, 2, 3, 4], charge=0, spin=1),
+...         pm.Fragment(atoms=[1, 5, 6], charge=0, spin=0),
+...     ],
 ...     breaking=[(0, 1)],
 ...     forming=[(1, 5)],
 ... )
@@ -30,6 +41,8 @@ the whole reaction coordinate. `bonds` holds every bond of the TS, the changing 
 so `pm.neighbors` gives the neighbours on either side:
 
 ```python
+>>> ts.bonds
+((0, 1), (0, 2), (0, 3), (0, 4), (1, 5), (5, 6))
 >>> pm.neighbors(ts, 1)
 (0, 5)
 
@@ -56,10 +69,17 @@ reaction graph from its sides, leave it empty.
 >>> tbp = pm.TrigonalBipyramidal(atoms=(0, 5, 3, 1, 2, 4))
 >>> ts = pm.StereoReactionGraph(
 ...     symbols=["C", "F", "Cl", "Br", "H", "I"],
-...     bonds=[(0, 1), (0, 2), (0, 3), (0, 4), (0, 5)],
+...     bonds=[(0, 1), (0, 2), (0, 4)],
 ...     breaking=[(0, 3)],
 ...     forming=[(0, 5)],
-...     charge=-1,
+...     reactant_fragments=[
+...         pm.Fragment(atoms=[0, 1, 2, 3, 4], charge=0, spin=0),
+...         pm.Fragment(atoms=[5], charge=-1, spin=0),
+...     ],
+...     product_fragments=[
+...         pm.Fragment(atoms=[0, 1, 2, 4, 5], charge=0, spin=0),
+...         pm.Fragment(atoms=[3], charge=-1, spin=0),
+...     ],
 ...     stereo_changes=[pm.StereoChange(reactant=rct, product=prd, ts=tbp)],
 ... )
 >>> change = pm.stereo_at(ts, 0)
@@ -98,6 +118,7 @@ graph leaves the axis undetermined, standing for either one:
 >>> ts = pm.StereoReactionGraph(
 ...     symbols=["C", "C", "C", "C"] + ["H"] * 7,
 ...     bonds=[(0, 1), (1, 2), (2, 3), (0, 4), (0, 5), (1, 6), (2, 7), (3, 8), (3, 9), (3, 10)],
+...     spin=1,
 ...     stereo_changes=[pm.StereoChange(reactant=z, product=e, ts=twist)],
 ... )
 >>> ts.breaking, ts.forming, ts.spin

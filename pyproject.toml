@@ -86,11 +86,10 @@ layers = [
     "protomol._smiles | protomol._canon | protomol._compare",
     "protomol._ts",
     "protomol._backend | protomol._json",
-    # Under `_backend`, which imports `_reaction`, whose reaction sides get their
-    # stopgap fragments from a Lewis structure until protomol#22
     "protomol._lewis",
     "protomol._types",
     "protomol._stereo",
+    "protomol._model",
 ]
 # `_repr_svg_` on the graph types draws with `_display`, imported inside the method
 ignore_imports = ["protomol._types -> protomol._display"]

@@ -139,7 +139,7 @@ def _h_pair_at(ratio: float) -> ag.Geometry:
             {"borderline_extra_bonds": ((0, 1),)},
         ),
         (
-            pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)]),
+            pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (1, 2)], spin=0),
             pm.embed(pm.MolGraph(symbols=["O", "H", "H"], bonds=[(0, 1), (0, 2)])),
             0.1,
             {"missing_bonds": ((1, 2),), "extra_bonds": ((0, 2),)},
@@ -185,9 +185,14 @@ ABSTRACTION = pm.examples.abstraction_ts()
 OTHER_H = pm.ReactionGraph(
     symbols=ABSTRACTION.symbols,
     bonds=[*(b for b in ABSTRACTION.bonds if b != (2, 3)), (2, 4)],
+    spin=ABSTRACTION.spin,
+    reactant_fragments=ABSTRACTION.reactant_fragments,
+    product_fragments=[
+        pm.Fragment(atoms=(0, 1, 3, 5, 6, 7, 8), charge=0, spin=1),
+        pm.Fragment(atoms=(2, 4, 9), charge=0, spin=0),
+    ],
     breaking=[(0, 4)],
     forming=[(2, 4)],
-    spin=ABSTRACTION.spin,
 )
 NO_MISMATCHES = pm.SaddlePointMismatches(
     distant_forming_bonds=(),

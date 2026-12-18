@@ -18,23 +18,27 @@ from networkx.algorithms.isomorphism import GraphMatcher
 from rdkit import Chem
 
 from ._compare import deduplicate, isomorphism
+from ._model import GraphError
 from ._reaction import products as _products
 from ._reaction import reactants as _reactants
 from ._reaction import reaction_graph, relabel, reverse
 from ._stereo import AtropBond, PlanarBond, Stereo, StereoChange, Tetrahedral, isomers
 from ._types import (
     AtomPair,
-    GraphError,
+    Fragment,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
+    _atom_fragment_labels,
     _nx,
+    _relabel_fragments,
     _site,
     with_stereo,
 )
 
 type _BondSymbol = tuple[str, str]
+type _Seen = tuple[frozenset[AtomPair], frozenset[AtomPair], tuple[Fragment, ...]]
 
 _PERIODIC_TABLE = Chem.GetPeriodicTable()
 
@@ -259,7 +263,7 @@ class _CCV:
         for gra, mapping in candidates:
             if _bonding_score(gra) != max_score:
                 continue
-            if any(_is_isomorphic(_nx(gra), _nx(g)) for g, _ in kept):
+            if any(isomorphism(gra, g) is not None for g, _ in kept):
                 continue
             kept.append((gra, mapping))
         return kept
@@ -268,7 +272,7 @@ class _CCV:
         self, *, extra_breaks: int = 2
     ) -> Iterator[tuple[ReactionGraph, dict[int, int]]]:
         """Every result with distinct bond changes and the fewest extra broken bonds."""
-        seen: list[tuple[frozenset[AtomPair], frozenset[AtomPair]]] = []
+        seen: list[_Seen] = []
         for num_extra in range(extra_breaks + 1):
             for extra_cv in self._extra_breaking_bond_count_vectors(num_extra):
                 results = itertools.chain.from_iterable(
@@ -318,19 +322,21 @@ class _CCV:
         if key not in self._broken_cache:
             graph = nx.Graph(_nx(gra))
             graph.remove_edges_from(bonds)
-            self._broken_cache[key] = _Broken(graph, tuple(bonds))
+            labels = tuple(_atom_fragment_labels(gra))
+            self._broken_cache[key] = _Broken(graph, tuple(bonds), labels)
         return self._broken_cache[key]
 
     def _transition_graphs(
         self,
         break_bonds1: Sequence[AtomPair],
         break_bonds2: Sequence[AtomPair],
-        seen: list[tuple[frozenset[AtomPair], frozenset[AtomPair]]],
+        seen: list[_Seen],
     ) -> Iterator[tuple[ReactionGraph, dict[int, int]]]:
         """The TS graphs whose broken reactants match the broken products.
 
-        `seen` holds the bond changes already given, which are skipped. Only the atoms
-        of `break_bonds2` decide the forming bonds, so the search maps just those
+        `seen` holds the bond changes and product fragments already given, which are
+        skipped. The product fragments are carried through each isomorphism. Only the
+        atoms of `break_bonds2` decide the forming bonds, so the search maps just those
         atoms, one isomorphism for each distinct map up to swaps of twin atoms (which
         give isomorphic graphs).
         """
@@ -349,14 +355,17 @@ class _CCV:
             # Nothing changes, or a bond breaks and re-forms: not a channel (P44)
             if not (breaking or forming) or breaking & forming:
                 continue
-            if (breaking, forming) in seen:
+            product_fragments = _relabel_fragments(self.products.fragments, inverse)
+            if (breaking, forming, product_fragments) in seen:
                 continue
-            seen.append((breaking, forming))
+            seen.append((breaking, forming, product_fragments))
             gra = ReactionGraph(
                 symbols=self.reactants.symbols,
                 bonds={*self.reactants.bonds, *forming},
                 charge=self.reactants.charge,
                 spin=self.reactants.spin,
+                reactant_fragments=self.reactants.fragments,
+                product_fragments=product_fragments,
                 breaking=breaking,
                 forming=forming,
             )
@@ -369,6 +378,7 @@ class _Broken:
 
     graph: nx.Graph
     bonds: tuple[AtomPair, ...]
+    fragment_labels: tuple[tuple[int, ...], ...]  # `_atom_fragment_labels`
 
     @functools.cached_property
     def colours(self) -> dict[int, str]:
@@ -390,8 +400,9 @@ class _Broken:
     def twins(self) -> dict[int, int]:
         """A class for each atom: twins share one.
 
-        Twins have the same symbol, neighbours (with the same edges) and partners in
-        `bonds`, so swapping two is an automorphism that keeps `bonds`.
+        Twins have the same symbol, fragment labels, neighbours (with the same edges)
+        and partners in `bonds`, so swapping two is an automorphism that keeps `bonds`
+        and the fragments.
         """
         gra = self.graph
         partners: defaultdict[int, list[int]] = defaultdict(list)
@@ -403,6 +414,7 @@ class _Broken:
         for node in sorted(gra):
             key = (
                 gra.nodes[node]["symbol"],
+                self.fragment_labels[node],
                 tuple(sorted(partners[node])),
                 tuple(
                     sorted(

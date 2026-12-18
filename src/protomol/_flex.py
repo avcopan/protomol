@@ -12,18 +12,18 @@ import warnings
 from typing import Annotated
 
 import networkx as nx
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, ConfigDict
 from rdkit import Chem
 
 from ._backend import to_smg
 from ._lewis import _lewis
+from ._model import GraphError, _Model
 from ._reaction import products, reactants
 from ._stereo import AtropBond, PlanarBond, Stereo
 from ._ts import _reacting_core
 from ._types import (
     AnyGraph,
     AtomPair,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -45,7 +45,7 @@ def _sorted_atoms(atoms: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(sorted(atoms))
 
 
-class Rotor(BaseModel):
+class Rotor(_Model):
     """A hindered rotor: the torsion about `axis` that turns `top` (P85, P86).
 
     `axis` is `(a, b)`, with the top hanging off b. For a linear chain (2-butyne's
@@ -63,7 +63,7 @@ class Rotor(BaseModel):
     top: Annotated[tuple[int, ...], AfterValidator(_sorted_atoms)]
 
 
-class Umbrella(BaseModel):
+class Umbrella(_Model):
     """A pyramidal centre left flexible: its inversion is a double well (P87).
 
     `neighbors` are the centre's three neighbours, sorted (MESS's `Plane` and `Group`

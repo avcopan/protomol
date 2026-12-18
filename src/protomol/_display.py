@@ -38,16 +38,17 @@ from ._geometry import (
     _tetrahedral_from_coords,
 )
 from ._lewis import _lewis_from_fields
+from ._model import GraphError
 from ._smiles import _has_twin_terminal_groups
 from ._stereo import AtropBond, PlanarBond, Stereo, Tetrahedral
 from ._types import (
     AnyGraph,
     AtomPair,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
     StereoReactionGraph,
+    _fragment_sides,
 )
 
 type _Color = tuple[float, float, float]
@@ -167,7 +168,7 @@ def _reactant_lewis(gra: AnyGraph, forming: set[AtomPair]) -> Chem.Mol:
     """
     bonds = [bond for bond in gra.bonds if bond not in forming]
     try:
-        return _lewis_from_fields(gra.symbols, bonds, charge=gra.charge, spin=gra.spin)
+        return _lewis_from_fields(gra.symbols, bonds, _fragment_sides(gra)[0].fragments)
     except GraphError:
         mol = Chem.RWMol()
         for symbol in gra.symbols:

@@ -2,6 +2,8 @@
 
 __version__ = "0.0.7"
 
+from types import FunctionType
+
 from . import examples
 from ._canon import (
     canonical_direction,
@@ -30,6 +32,7 @@ from ._flex import (
     symmetry_number,
     umbrellas,
 )
+from ._fragments import combine, split
 from ._geometry import (
     GeometryMismatches,
     embed,
@@ -40,6 +43,7 @@ from ._geometry import (
 from ._isomers import stereoisomers, transition_state
 from ._json import from_json, to_json
 from ._low_t import low_t
+from ._model import GraphError
 from ._reaction import (
     products,
     reactants,
@@ -68,7 +72,6 @@ from ._types import (
     AnyGraph,
     AtomPair,
     Fragment,
-    GraphError,
     MolGraph,
     ReactionGraph,
     StereoMolGraph,
@@ -108,6 +111,7 @@ __all__ = [
     "canonical_enantiomer",
     "canonical_form",
     "canonical_json",
+    "combine",
     "connectivity_changes",
     "deduplicate",
     "display",
@@ -137,6 +141,7 @@ __all__ = [
     "rotors",
     "saddle_point_mismatches",
     "site",
+    "split",
     "stereo_at",
     "stereoisomers",
     "symmetry_number",
@@ -149,3 +154,17 @@ __all__ = [
     "with_stereo",
     "without_stereo",
 ]
+
+# Public names report `protomol` as their module, so tracebacks and reprs show
+# `protomol.GraphError`, not the private module that defines it. A class's own
+# methods follow it: pytest's doctest finder skips a method whose module isn't its
+# class's, and `tests/test_init.py` checks that it finds every example.
+for _name in __all__:
+    _obj = globals()[_name]
+    if callable(_obj):
+        _obj.__module__ = __name__
+    for _member in vars(_obj).values() if isinstance(_obj, type) else ():
+        _function = getattr(_member, "__func__", _member)
+        if isinstance(_function, FunctionType):
+            _function.__module__ = __name__
+del FunctionType, _name, _obj, _member, _function

@@ -22,13 +22,16 @@ def test_repr_svg_on_every_type() -> None:
     smg = examples.species()
     srg = examples.abstraction_ts()
     graphs = [
-        pm.MolGraph(symbols=smg.symbols, bonds=smg.bonds),
+        pm.MolGraph(symbols=smg.symbols, bonds=smg.bonds, spin=smg.spin),
         smg,
         pm.ReactionGraph(
             symbols=srg.symbols,
             bonds=srg.bonds,
             breaking=srg.breaking,
             forming=srg.forming,
+            spin=srg.spin,
+            reactant_fragments=srg.reactant_fragments,
+            product_fragments=srg.product_fragments,
         ),
         srg,
     ]
@@ -52,6 +55,7 @@ def test_charge_reaches_bond_order_perception() -> None:
         symbols=acetate.symbols,
         bonds=acetate.bonds,
         atom_stereo=acetate.atom_stereo,
+        spin=1,
     )
     assert _svg(acetate) != _svg(neutral)
 

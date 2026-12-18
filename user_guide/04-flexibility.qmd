@@ -103,7 +103,7 @@ bond until a ring model exists (pm open question 25): there, use an interim valu
 >>> pm.symmetry_number(pm.from_smiles("C1CCCCC1"))
 Traceback (most recent call last):
 ...
-protomol._types.GraphError: The ring (0, 1, 2, 3, 4, 5) is flexible (a bond with no bond LS), and sigma for ring conformers isn't settled yet (open question 25): use an interim sigma
+protomol.GraphError: The ring (0, 1, 2, 3, 4, 5) is flexible (a bond with no bond LS), and sigma for ring conformers isn't settled yet (open question 25): use an interim sigma
 
 ```
 
