@@ -30,12 +30,12 @@ True
 A conformer search or an optimization can invert a centre, flip a bond or break one. A
 structure is kept only if it is still the workflow's graph. `geometry_mismatches` perceives
 the bonds from covalent radii, as `from_geometry` does, and reads each determined LS's
-parity from the coordinates. All three fields empty means they agree, and the result is
-false, like an empty container:
+parity from the coordinates. The result has two parts, `connectivity` and `stereo`; both
+empty means they agree, and the result is false, like an empty container:
 
 ```python
->>> pm.geometry_mismatches(smg, geo)
-GeometryMismatches(missing_bonds=(), extra_bonds=(), reacting_bonds=(), stereo=())
+>>> pm.geometry_mismatches(smg, geo).stereo
+()
 >>> bool(pm.geometry_mismatches(smg, geo))
 False
 
@@ -53,9 +53,9 @@ graph:
 ```
 
 An LS the coordinates don't decide (a flat centre, a double bond twisted by about 90°) is
-not a mismatch, and neither is an undetermined one. On a reaction graph, only the bonds
-that neither break nor form and the LS that don't change are compared, so the end points
-of an IRC and the TS all agree with it (see [Reaction coordinate](03-reaction.qmd)).
+not a mismatch, and neither is an undetermined one. A reaction graph's geometry is its
+saddle point's (see below); an IRC end point is checked against its side (see
+[Reaction coordinate](03-reaction.qmd)).
 
 ## Perceiving a graph
 
@@ -88,7 +88,8 @@ True
 
 A store that keeps the graph a caller assigned to a structure (AutoStorage's assigned graphs)
 checks it against the structure, and records each disagreement rather than refusing the
-structure. Three checks report as data.
+structure. `geometry_mismatches` reports them as data, and `with_measured_parities` makes
+the one correction that keeps the graph's sites.
 
 **Stereo at the graph's own sites.** `with_measured_parities` re-reads each determined
 parity and flips the ones the structure contradicts, returning the corrected graph and the
@@ -105,11 +106,12 @@ True
 
 ```
 
-**Connectivity of a species graph.** `connectivity_changes` compares the bonds with the ones
-`from_geometry` perceives (below 1.3 times the covalent-radius sum). A disagreement more than
-`margin` (0.1) from that cutoff is clear; one nearer is borderline. If the structure splits
-into more fragments than the graph has, the fragments are reported. Here ethane's C-C bond
-is pulled to 2.5 Å, then to just past the cutoff:
+**Connectivity.** The `connectivity` part compares the bonds with the ones
+`from_geometry` perceives (below 1.3 times the covalent-radius sum). Only a clear
+disagreement, more than `margin` (0.1) from that cutoff, is reported: a bond nearer the
+cutoff agrees either way, so noise in a geometry never reads as a different graph. If the
+structure splits into more fragments than the graph has, the fragments are reported. Here
+ethane's C-C bond is pulled to 2.5 Å, then to just past the cutoff:
 
 ```python
 >>> import numpy as np
@@ -119,25 +121,27 @@ is pulled to 2.5 Å, then to just past the cutoff:
 ...     xyz = np.array(geo.coordinates)
 ...     xyz[[1, 5, 6, 7]] += (length / np.linalg.norm(xyz[1] - xyz[0]) - 1) * (xyz[1] - xyz[0])
 ...     return ag.Geometry(symbols=geo.symbols, coordinates=xyz, charge=0, spin=0)
->>> severed = pm.connectivity_changes(ethane, stretched(2.5))
+>>> severed = pm.geometry_mismatches(ethane, stretched(2.5)).connectivity
 >>> severed.missing_bonds, severed.fragments
 (((0, 1),), ((0, 2, 3, 4), (1, 5, 6, 7)))
->>> pm.connectivity_changes(ethane, stretched(2.0)).borderline_missing_bonds
-((0, 1),)
+>>> bool(pm.geometry_mismatches(ethane, stretched(2.0)))
+False
 
 ```
 
-**A reactive saddle point.** `saddle_point_mismatches` checks a reaction graph's bond
-changes: each forming bond's atoms are among each other's nearest non-bonded atoms, and each
-breaking bond is stretched but not severed. A minimum of the reactants fails, with the reason
-in the field it lands in:
+**A reactive saddle point.** On a reaction graph, the bonds that neither break nor form are
+compared as on a species, and a breaking or forming bond is reported only if its atoms are
+too far apart to interact (beyond `reacting_cutoff`, 2 times the covalent-radius sum). How
+far a bond should be stretched isn't checked: whether a saddle point is its graph's TS can't
+be told from the structure alone (an IRC can tell). Breaking and forming bonds count as bonds
+when the fragments are compared, so a saddle point splits only where another bond is
+severed. A minimum of the reactants, with the OH set 3 Å away, fails on its forming bond
+alone:
 
 ```python
 >>> ts = pm.examples.abstraction_ts()  # C0-H3 breaks, O2-H3 forms
->>> pm.saddle_point_mismatches(ts, pm.embed(pm.reactants(ts))).unstretched_breaking_bonds
-((0, 3),)
+>>> found = pm.geometry_mismatches(ts, pm.embed(pm.reactants(ts))).connectivity
+>>> found.distant_reacting_bonds, found.missing_bonds, found.fragments
+(((2, 3),), (), ())
 
 ```
-
-Each check has thresholds as keyword arguments, and `geometry_mismatches` still compares the
-rest of a reaction graph (its other bonds and stereo).

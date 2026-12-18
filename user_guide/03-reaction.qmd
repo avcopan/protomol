@@ -199,17 +199,18 @@ of every LS. Here an embedding of each side stands in for the IRC's end points:
 
 ```python
 >>> fwd, bwd = pm.embed(prd), pm.embed(rct)   # stand in for the IRC's end points
->>> pm.geometry_mismatches(prd, fwd)
-GeometryMismatches(missing_bonds=(), extra_bonds=(), reacting_bonds=(), stereo=())
+>>> bool(pm.geometry_mismatches(prd, fwd))
+False
 >>> pm.geometry_mismatches(prd, bwd).stereo   # the wrong end: (Z) at C1=C2
 ((1, 2),)
 
 ```
 
-The TS graph itself is checked against a TS geometry: the bonds that neither break nor
-form, the breaking and forming bonds, which must be partial (`reacting_bonds`), the LS
-that don't change, and each determined `ts` slot. A planar end point contradicts neither
-twist, but a twisted geometry agrees with only one of the two mirror-image TSs:
+The TS graph itself is checked against a saddle point's geometry: the bonds that neither
+break nor form, the breaking and forming bonds (near enough to interact), the LS that
+don't change, and each determined `ts` slot. A planar end point
+contradicts neither twist, but a twisted geometry agrees with only one of the two
+mirror-image TSs:
 
 ```python
 >>> import autogeom
