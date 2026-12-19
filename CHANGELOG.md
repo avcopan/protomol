@@ -62,6 +62,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   nearest-atom and stretched rules are gone). The breaking and forming bonds count as
   bonds for `fragments`, so a saddle point is reported split only where another bond is
   severed (avcopan/protomol#31).
+- An LS of a kind the coordinate readers don't read (`SquarePlanar`, `Octahedral`)
+  raises `NotImplementedError` wherever it would be read: `with_measured_parities` and
+  `with_parities` used to skip it silently, as if it agreed with the geometry, while
+  `geometry_mismatches` raised (avcopan/protomol#34).
 - The graph arguments of public functions are positional-only: `gra` for one graph,
   `gra1, gra2` for `isomorphism`, and `graphs` for `deduplicate`. Passing them by keyword
   (`gra=`, `g=`, `srg=`, `g1=`) no longer works. `reaction_graph` and `ts_graphs` keep

@@ -308,6 +308,9 @@ def with_parities(
 
     Raises:
         GraphError: If the geometry's symbols differ from the graph's.
+        NotImplementedError: For an undetermined LS of a kind the readers don't read
+            (only `Tetrahedral`, `TrigonalBipyramidal`, `PlanarBond` and `AtropBond`
+            are read).
     """
     _check_symbols(gra, geo)
     xyz = np.asarray(geo.coordinates, dtype=np.float64)
@@ -368,11 +371,8 @@ def _read_slot(ls: Stereo | None, xyz: _Coords) -> Stereo | None:
 
 
 def _read[S: Stereo](ls: S, xyz: _Coords) -> S:
-    """`ls` read from the coordinates, or as it is for a kind no reader covers."""
-    try:
-        got = _ls_from_coords(ls, xyz)
-    except NotImplementedError:
-        return ls
+    """`ls` read from the coordinates; a kind no reader covers raises."""
+    got = _ls_from_coords(ls, xyz)
     assert isinstance(got, type(ls))  # noqa: S101 (a reader keeps the kind)
     return got
 
