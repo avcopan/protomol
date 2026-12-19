@@ -167,6 +167,9 @@ def with_measured_parities[G: AnyGraph](
 
     Raises:
         GraphError: If the geometry's symbols differ from the graph's.
+        NotImplementedError: For a determined LS of a kind the readers don't read
+            (only `Tetrahedral`, `TrigonalBipyramidal`, `PlanarBond` and `AtropBond`
+            are read).
     """
     _check_symbols(gra, geo)
     if isinstance(gra, MolGraph | ReactionGraph):

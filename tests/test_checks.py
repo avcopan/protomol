@@ -6,6 +6,7 @@ connectivity part, on species graphs and saddle points (its stereo part is teste
 the parity readers in test_geometry.py).
 """
 
+from collections.abc import Callable
 from dataclasses import replace
 
 import autogeom as ag
@@ -284,3 +285,63 @@ def test_geometry_mismatches_is_true_where_they_disagree(
     """True when any field of either part is non-empty."""
     result = pm.GeometryMismatches(connectivity=connectivity, stereo=stereo)
     assert bool(result) is expected
+
+
+# An LS kind with no coordinate reader: SquarePlanar, Octahedral
+
+_AXES = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+_SQUARE = (0, 1, 2, 3, 4)
+_OCTAHEDRON = (0, 1, 2, 3, 4, 5, 6)
+_DETERMINED = [
+    pm.SquarePlanar(atoms=_SQUARE, parity=0),
+    pm.Octahedral(atoms=_OCTAHEDRON, parity=1),
+]
+_UNDETERMINED = [pm.SquarePlanar(atoms=_SQUARE), pm.Octahedral(atoms=_OCTAHEDRON)]
+_KINDS = ["square-planar", "octahedral"]
+
+
+def _unread_centre(
+    ls: pm.SquarePlanar | pm.Octahedral,
+) -> tuple[pm.StereoMolGraph, ag.Geometry]:
+    """A centre with `ls` and a geometry laid out along the axes."""
+    nbrs = len(ls.atoms) - 1
+    symbols = ["S", "F", "Cl", "Br", "I", "F", "Cl"][: nbrs + 1]
+    gra = pm.StereoMolGraph(
+        symbols=symbols,
+        bonds=[(0, i) for i in range(1, nbrs + 1)],
+        atom_stereo=[ls],
+        spin=0,
+    )
+    coords = [[0.0, 0.0, 0.0], *np.multiply(1.8, _AXES[:nbrs]).tolist()]
+    geo = ag.Geometry(symbols=symbols, coordinates=coords, charge=0, spin=0)
+    return gra, geo
+
+
+@pytest.mark.parametrize("ls", _DETERMINED, ids=_KINDS)
+@pytest.mark.parametrize("read", [pm.geometry_mismatches, pm.with_measured_parities])
+def test_a_determined_ls_with_no_reader_raises(
+    read: Callable[..., object], ls: pm.SquarePlanar | pm.Octahedral
+) -> None:
+    """The check and the correction raise on an LS no reader covers, never skip it."""
+    gra, geo = _unread_centre(ls)
+    with pytest.raises(NotImplementedError, match=ls.kind):
+        read(gra, geo)
+
+
+@pytest.mark.parametrize("ls", _UNDETERMINED, ids=_KINDS)
+def test_with_parities_raises_on_an_ls_with_no_reader(
+    ls: pm.SquarePlanar | pm.Octahedral,
+) -> None:
+    """The fill raises on an undetermined LS no reader covers."""
+    gra, geo = _unread_centre(ls)
+    with pytest.raises(NotImplementedError, match=ls.kind):
+        pm.with_parities(gra, geo)
+
+
+@pytest.mark.parametrize("ls", _DETERMINED, ids=_KINDS)
+def test_with_parities_leaves_a_determined_ls_with_no_reader(
+    ls: pm.SquarePlanar | pm.Octahedral,
+) -> None:
+    """A determined LS isn't read by the fill, so its kind needs no reader."""
+    gra, geo = _unread_centre(ls)
+    assert pm.with_parities(gra, geo) == gra
